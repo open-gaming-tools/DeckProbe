@@ -3,6 +3,7 @@
 
 Usage:
   cli.py probe [--mode smoke|rows|mount]
+  cli.py probe BATCH.json --run-dir DIR [--level N0|N1|N2|N3] [--target-title T] [--boot-read]
   cli.py screenshot [--keep-existing] [--locale LOCALE]
   cli.py video [--only <names>] [--scenarios-dir <dir>] [--locale LOCALE] [--video-fps <n>]
   cli.py diag list [--extra-dir <path>]
@@ -21,12 +22,17 @@ import os
 # Load .env + deckprobe.config.json early so subcommands and subprocesses
 # inherit every override. Falls back to DECK_HOST for DECK_CDP_HOST too.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# why: the guarded probe takes host and port from the exported environment,
+# which a parent repo's .env must not override.
+_EXPORTED = {k: os.environ[k] for k in ('DECK_CDP_HOST', 'DECK_CDP_PORT') if os.environ.get(k)}
 from lib.config import bootstrap as _deckprobe_bootstrap  # noqa: E402
 _deckprobe_bootstrap()
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 def run_probe(args):
+    if args.batch:
+        return run_guarded(args)
     mode = args.mode or "smoke"
     # probe script may be in tools/ after reorg
     candidates = [os.path.join(HERE, "tools", "cdp_probe.py"), os.path.join(HERE, "cdp_probe.py"), os.path.join(HERE, "tools", "cdp_probe.py")]
@@ -35,6 +41,19 @@ def run_probe(args):
         print('cdp_probe.py not found', file=sys.stderr); return 2
     cmd = [sys.executable, path, "--mode", mode]
     return subprocess.run(cmd).returncode
+
+def run_guarded(args):
+    from lib.batch import run_batch
+    if args.mode:
+        print('probe: --mode does not apply to a batch file', file=sys.stderr); return 2
+    if not args.run_dir:
+        print('probe: a batch needs --run-dir', file=sys.stderr); return 2
+    host = _EXPORTED.get('DECK_CDP_HOST') or os.environ.get('DECK_CDP_HOST') or '127.0.0.1'
+    port = _EXPORTED.get('DECK_CDP_PORT') or os.environ.get('DECK_CDP_PORT')
+    if not port or not port.isdigit():
+        print('probe: set DECK_CDP_PORT', file=sys.stderr); return 2
+    return run_batch(args.batch, args.run_dir, args.level, host, int(port),
+                     title=args.target_title, boot_read=args.boot_read)
 
 def _resolve_anchored(p):
     """Anchor a relative path against the parent repo root so values
@@ -136,7 +155,12 @@ def main():
     sub = p.add_subparsers(dest='cmd')
 
     p_probe = sub.add_parser('probe')
-    p_probe.add_argument('--mode', choices=['mount','rows','smoke'], default='smoke')
+    p_probe.add_argument('batch', nargs='?', help='Batch file of named reads: runs the guarded probe.')
+    p_probe.add_argument('--mode', choices=['mount','rows','smoke'], default=None)
+    p_probe.add_argument('--level', choices=['N0', 'N1', 'N2', 'N3'], default='N0')
+    p_probe.add_argument('--run-dir', default='', help='Run folder for audit.jsonl, targets.jsonl and results.jsonl.')
+    p_probe.add_argument('--target-title', default='SharedJSContext', help='Title of the one target the batch runs in.')
+    p_probe.add_argument('--boot-read', action='store_true', help='Skip the 10 s wait for a settled target list (the boot-time read).')
     p_probe.set_defaults(func=run_probe)
 
     p_ss = sub.add_parser('screenshot')

@@ -3,6 +3,19 @@
 > Support tooling. No releases, no semver. Entries are logged by date
 > for traceability only.
 
+## [2026-11-13]
+
+- Guarded probe: `N1` lists a kept object's own and internal properties (`"properties"`, which can keep one value for the next read) and passes kept objects to calls by reference (`"refs"`); a function's source text is kept only as its length.
+
+## [2026-11-12]
+
+- Add `tools/operator_keys_mac.py`: key presses posted to the Steam client's own process on macOS, at most 12 per run, with `--dry-run` and `--front`.
+
+## [2026-11-03]
+
+- Add `tools/session_through_suspend.py`: one CDP session kept through a suspend, every message logged with UTC times.
+- **Guarded `cli.py probe BATCH.json`**: levels with a method allowlist, loopback only, one session per port, a settled target list, per-read limits and an audit log in the run folder; `lib/cdp.py` reads whole WebSocket frames and answers ping and close.
+
 ## [2026-09-12]
 
 - **`DECKPROBE_DIAG_DIRS` was hardcoded to split/join on `:`, which breaks on

@@ -88,6 +88,64 @@ python3 deckprobe/cli.py probe --mode smoke
 See [`docs/`](docs/) for end-to-end usage examples + how to retarget
 the toolkit against a different plugin.
 
+## Guarded probe
+
+`cli.py probe BATCH.json --run-dir DIR` runs a batch of named reads in
+one CDP session and closes it, for a live client that must not be
+disturbed (`lib/guard.py`, `lib/batch.py`, `lib/audit.py`). Without a
+batch file, `probe --mode` runs the smoke probes as before.
+
+```bash
+DECK_CDP_HOST=127.0.0.1 DECK_CDP_PORT=18080 \
+python3 deckprobe/cli.py probe reads.json --run-dir runs/2026-11-10 --level N0
+```
+
+```json
+{"level": "N0", "timeoutMs": 1000, "reads": [
+  {"name": "path", "expression": "location.pathname"},
+  {"name": "version", "http": "/json/version"}
+]}
+```
+
+- **Levels.** `N0` reads by value (`Runtime.evaluate` with
+  `returnByValue`, `silent` and `timeout`). `N1` adds `Runtime.enable`
+  / `disable`, `Inspector.enable`, `awaitPromise`, objects kept by
+  reference (`"keep": true`, released before the session closes),
+  calls on them (`"on"` + `"function"`, other kept objects passed by
+  reference with `"refs"`) and their property listings (`"properties"`:
+  `Runtime.getProperties` with own properties only, no preview and no
+  getter called, reduced to counts and kinds, names with `"names": true`).
+  A listing may keep one value for the next read: `{"own": name}`,
+  `{"internal": name}` or `{"scope": position}`. `N2` adds `Runtime.addBinding`
+  / `removeBinding` for names starting with `__shProbe_`; `N3` adds
+  nothing to the probe. `N2` and `N3` must also be declared in the
+  batch. Page reload, navigation and close, new-document scripts,
+  target close and auto-attach, `Runtime.runIfWaitingForDebugger`,
+  `Debugger.*`, `Emulation.*`, `Input.*` and `Browser.close` are refused
+  at every level. The whole batch is checked before anything is sent.
+- **Before the batch.** The host must resolve to `127.0.0.1` or `::1`
+  (reach a device through an SSH tunnel); one session per port on the
+  machine (`/tmp/shprobe-<port>.lock`, or `DECKPROBE_LOCK_DIR`); no
+  `shelveshub` process running here (`DECKPROBE_HUB_PROCESS` renames
+  it); the target list is read once a second until it has not changed
+  for 10 s (`--boot-read` takes a single listing) and must hold exactly
+  one target titled `SharedJSContext` (`--target-title`).
+- **Each read.** CDP `timeout` of 1000 ms (`timeoutMs` up to 5000), a
+  10 s deadline, replies up to 64 KiB, and the cost measured with
+  `performance.now()` inside the client, flagged over 50 ms. `pauseMs`
+  waits before a read. The first error, exception, timeout, oversized
+  reply or closed socket ends the batch: the socket closes and nothing
+  is retried or reconnected.
+- **Run folder.** `audit.jsonl` (one line per message sent: UTC time,
+  target, method, params with long strings cut, reply size, duration,
+  outcome), `targets.jsonl` (each listing) and `results.jsonl` (each
+  read and how the batch ended). A function's source text never reaches
+  them or the terminal, only its length. Exit code 0 when every read ran,
+  1 when the batch ended early, 2 when it was refused.
+
+Tests: `python3 -I -m unittest discover -s tests -t .` (the Chromium
+test runs when `chromium` is installed).
+
 ## pnpm flows
 
 The package ships its own pnpm scripts so consumers can reach every
