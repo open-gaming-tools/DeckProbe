@@ -26,13 +26,15 @@ _COLLAPSIBLE_HEADER = S.COLLAPSIBLE_HEADER_SEL
 _ABOUT_ROUTE = S.ABOUT_ROUTE
 _SETTINGS_ROUTE = S.SETTINGS_ROUTE
 _QAM_SECTIONS_JSON = json.dumps([s.strip() for s in S.QAM_SECTIONS.split(",") if s.strip()])
+_HOST_TAB_ICON = json.dumps(S.HOST_TAB_ICON)
 
 
 def _sub_sel(expr: str) -> str:
     return (expr
         .replace("__QAM_SCOPE__", _QAM_SCOPE)
         .replace("__COLLAPSIBLE_HEADER__", _COLLAPSIBLE_HEADER)
-        .replace("__QAM_SECTIONS_JSON__", _QAM_SECTIONS_JSON))
+        .replace("__QAM_SECTIONS_JSON__", _QAM_SECTIONS_JSON)
+        .replace("__HOST_TAB_ICON__", _HOST_TAB_ICON))
 
 
 OPEN_QAM_EXPR = """
@@ -116,16 +118,19 @@ _IS_QAM_OPEN_EXPR = """
 
 _DS_SCOPE_CHECK = "!!document.querySelector('" + _QAM_SCOPE + "')"
 
-_DECKY_TAB_CLICK = """
+# A host that lists its plugins under one QAM tab: that tab, found by the start of its icon path
+# (DECKPROBE_HOST_TAB_ICON), else the last tab of the strip.
+_HOST_TAB_CLICK = """
 (function(){
   if (document.querySelector('__QAM_SCOPE__')) return 'already';
+  var icon = __HOST_TAB_ICON__;
   var tabs = Array.from(document.querySelectorAll('[role=tab]'));
-  for (var i = tabs.length - 1; i >= 0; i--) {
-    var svg = tabs[i].querySelector('svg');
-    if (svg && svg.innerHTML.indexOf('M320') !== -1) { tabs[i].click(); return 'decky'; }
-  }
-  if (tabs.length) { tabs[tabs.length - 1].click(); return 'last'; }
-  return 'no-tabs';
+  var drawn = function(tab){ var svg = tab.querySelector('svg'); return svg && svg.innerHTML.indexOf(icon) !== -1; };
+  var named = icon ? tabs.filter(drawn).pop() : undefined;
+  var tab = named || tabs[tabs.length - 1];
+  if (!tab) return 'no-tabs';
+  tab.click();
+  return named ? 'host-tab' : 'last';
 })()
 """
 
@@ -294,7 +299,7 @@ _MODAL_OPEN_CHECK = """
 
 
 def _dismiss_bp_modal(host: str, port: int, max_tries: int = 4) -> None:
-    """Close any open Decky/Steam modal in Big Picture via Escape.
+    """Close any open modal in Big Picture via Escape.
 
     Escape is only sent while a modal is actually present, so on a clean home
     (where Escape would pop the Steam menu) nothing is dispatched.
@@ -351,7 +356,7 @@ def navigate(sjc: Session, route: str, settle_ms: int = 2000) -> None:
         return
     # `inst.Navigate(route)` — the same primitive `_NAVIGATE_HOME_EXPR` uses —
     # is the one confirmed-reliable way to reach an arbitrary DS route (a
-    # `routerHook.addRoute` registration, e.g. `/deck-shelves/about`). The
+    # route the plugin registers, e.g. `/deck-shelves/about`). The
     # previous fallback chain here (`m_Navigator.LibraryTab()`, unconditional
     # and unrelated to `route`; a `Router` global that doesn't exist on this
     # build) never actually reached the requested route — confirmed live.
@@ -482,7 +487,7 @@ def await_selector(sjc: Session, selector: str, timeout_ms: int = 5000, interval
 
 
 def dismiss_bp_modals(host: str, port: int) -> None:
-    """Navigate BP to home to dismiss any open Decky modal or overlay."""
+    """Navigate BP to home to dismiss any open modal or overlay."""
     _sjc_eval(host, port, _NAVIGATE_HOME_EXPR)
     time.sleep(1.0)
 
@@ -555,9 +560,9 @@ def expand_qam_sections(host: str, port: int) -> str:
 
 
 def click_context_menu_edit(host: str, port: int) -> str:
-    """Click the 'Edit' item in a Decky context menu (runs in Big Picture target).
+    """Click the 'Edit' item in a plugin's context menu (runs in Big Picture target).
 
-    Decky's showContextMenu renders in the Big Picture DOM, not the QAM popup.
+    A plugin's context menu renders in the Big Picture DOM, not the QAM popup.
     """
     expr = """
 (function(){
@@ -581,7 +586,7 @@ def click_context_menu_edit(host: str, port: int) -> str:
 
 
 def click_context_menu_delete(host: str, port: int) -> str:
-    """Click the 'Delete' item in a Decky context menu (runs in Big Picture target)."""
+    """Click the 'Delete' item in a plugin's context menu (runs in Big Picture target)."""
     expr = """
 (function(){
   var items = document.querySelectorAll('[class*=_MenuItem], [class*=contextMenuItem], [role=menuitem]');
@@ -604,7 +609,7 @@ def click_context_menu_delete(host: str, port: int) -> str:
 
 
 def click_context_menu_hide_toggle(host: str, port: int, action: str) -> str:
-    """Click the 'Hide'/'Show' item in a Decky context menu (Big Picture DOM).
+    """Click the 'Hide'/'Show' item in a plugin's context menu (Big Picture DOM).
 
     `action` is `"hide"` or `"show"` — picks which label to match, since a
     shelf's ellipsis menu only ever offers whichever one applies to its
@@ -636,7 +641,7 @@ def click_context_menu_hide_toggle(host: str, port: int, action: str) -> str:
 def _try_navigate_ds_tab(host: str, port: int) -> bool:
     """Single attempt to navigate to Deck Shelves tab in the open QAM.
 
-    Opens a fresh QuickAccess session, clicks the Decky tab, then searches
+    Opens a fresh QuickAccess session, clicks the host's plugin-list tab, then searches
     for the 'Deck Shelves' plugin entry (with scroll retry). Returns True
     when .deck-shelves-qam-scope is confirmed visible.
     """
@@ -647,7 +652,7 @@ def _try_navigate_ds_tab(host: str, port: int) -> bool:
     try:
         if qam.evaluate(_DS_SCOPE_CHECK) is True:
             return True
-        qam.evaluate(_sub_sel(_DECKY_TAB_CLICK))
+        qam.evaluate(_sub_sel(_HOST_TAB_CLICK))
         time.sleep(2.0)
         if qam.evaluate(_DS_SCOPE_CHECK) is True:
             return True
@@ -694,13 +699,13 @@ def navigate_to_ds_qam(sjc: Session, host: str, port: int, settle_ms: int = 2000
             return True
         # Own native tab (runtime/ownQamTab.ts, opt-in): a direct "Deck
         # Shelves" tab may already sit in the main strip — one click reaches
-        # scope with no Decky-list detour at all when it's there.
+        # scope with no plugin-list detour at all when it's there.
         if _qam_eval(host, port, _DS_OWN_TAB_CLICK) == "ok":
             time.sleep(1.2)
             if _qam_eval(host, port, _DS_SCOPE_CHECK) is True:
                 return True
-        # Try to reach DS inside the (possibly open) QAM: Decky tab first.
-        _qam_eval(host, port, _sub_sel(_DECKY_TAB_CLICK))
+        # Try to reach DS inside the (possibly open) QAM: the host's plugin-list tab first.
+        _qam_eval(host, port, _sub_sel(_HOST_TAB_CLICK))
         time.sleep(1.2)
         if _qam_eval(host, port, _DS_SCOPE_CHECK) is True:
             return True

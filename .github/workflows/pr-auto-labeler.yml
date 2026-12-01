@@ -1,8 +1,6 @@
 name: PR Auto Labeler
 
-# Drops a single `area::<name>` chip on every PR based on which top-level
-# folder the change touched. Mirrors the convention in
-# `enforce-repo-settings.yml` so labels stay in sync.
+# Adds an `area::<name>` label for each top-level folder a pull request touches.
 
 on:
   pull_request:
@@ -17,12 +15,13 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ !github.event.pull_request.draft }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Apply area::* labels
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { owner, repo } = context.repo;

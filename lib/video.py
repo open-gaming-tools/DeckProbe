@@ -7,9 +7,8 @@ written by the local Python process, not the device.
 
 Host-agnostic by construction: this only ever talks to whatever CDP endpoint
 `DECK_CDP_HOST`/`DECK_CDP_PORT` resolves to — the same Steam debug port
-regardless of whether the app under test is currently loaded via Decky
-Loader or a standalone host (e.g. ShelvesHub). Nothing here assumes a
-particular loader; a `target_title` substring (`"Big Picture"`,
+whichever host loaded the app under test (ShelvesHub, for one). Nothing
+here assumes a particular host; a `target_title` substring (`"Big Picture"`,
 "QuickAccess", ...) is a Steam-owned CDP target name either way.
 
 Recording runs on a SEPARATE CDP connection, opened fresh by

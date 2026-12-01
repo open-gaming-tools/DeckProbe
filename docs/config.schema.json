@@ -27,7 +27,9 @@
         "CLASS_MAP_LS_KEY":       { "type": "string", "description": "Runtime classmap localStorage key" },
         "PROJECT_LABEL":          { "type": "string", "description": "Console-filter label" },
         "SETTINGS_GLOBAL":        { "type": "string", "description": "Shared-settings global var" },
-        "QAM_SECTIONS":           { "type": "string", "description": "Comma-separated QAM CollapsibleSection ids to force-open before a screenshot" }
+        "QAM_SECTIONS":           { "type": "string", "description": "Comma-separated QAM CollapsibleSection ids to force-open before a screenshot" },
+        "HOST_TAB_ICON":          { "type": "string", "description": "Start of the icon path of a host's plugin-list QAM tab, for hosts that list plugins under one tab" },
+        "HOST_GLOBAL":            { "type": "string", "description": "Global object a host gives its plugins, listed by the focus probe" }
       }
     },
     "diag_dirs": {

@@ -72,8 +72,7 @@ Selector overrides + extension paths flow in through a
 Every DOM selector / global var / route the toolkit touches MUST go
 through [`lib/selectors.py`](lib/selectors.py) (mirrored in
 [`lib/selectors.cjs`](lib/selectors.cjs)). Defaults are example values
-for a typical Decky shelf plugin; every consumer overrides them via
-their `deckprobe.config.json`.
+only; every consumer overrides them via its `deckprobe.config.json`.
 
 When a probe needs a new selector:
 
@@ -129,7 +128,9 @@ pnpm --filter deckprobe uitests
 DeckProbe has no release cadence and no semver. PRs are reviewed by the
 maintainer and merged when they're stable on at least one consumer. Keep
 each PR focused on a single concern (one new probe, one selector swap,
-one CLI subcommand) so changes can land independently.
+one CLI subcommand) so changes can land independently, and title it
+`type(optional scope): summary`, in lowercase, at most 72 characters and
+without a final period: `fix(cli): resolve relative screenshot script paths`.
 
 When you add a probe / scenario / suite, update [`CHANGELOG.md`](CHANGELOG.md)
 under the current date so the change is traceable.

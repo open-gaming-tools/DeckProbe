@@ -11,15 +11,20 @@ permissions:
   contents: read
 
 jobs:
+  tests:
+    uses: open-gaming-tools/.github/.github/workflows/python-tool.yml@main
+
   python-syntax:
     name: Python syntax + ruff smoke
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: '3.11'
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
 
       - name: Install ruff
         run: pipx install ruff
@@ -27,27 +32,26 @@ jobs:
       - name: Compile every .py
         run: python -m compileall -q .
 
+      # Pyflakes only: undefined, unused and unreachable names, no style rules.
       - name: Ruff (bug-catching only)
-        # Pyflakes (F) catches undefined / unused / unreachable. No
-        # stylistic / formatting rules here — this is a tools repo.
         run: ruff check --select F .
 
   cjs-syntax:
     name: Node .cjs syntax
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: '20'
+          persist-credentials: false
 
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "20"
+
+      # A probe typo would otherwise show up only the next time the probe runs against a device.
       - name: Parse every .cjs
-        # `node --check` validates JS syntax without executing — catches
-        # the kind of probe-author typos that would only show up the next
-        # time someone runs the probe against a device.
         run: |
           set -e
-          find . -name '*.cjs' -not -path './node_modules/*' | while read f; do
+          find . -name '*.cjs' -not -path './node_modules/*' | while read -r f; do
             node --check "$f"
           done

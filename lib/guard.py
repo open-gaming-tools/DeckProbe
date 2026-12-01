@@ -22,6 +22,8 @@ _N1 = _N0 | {
     "Runtime.callFunctionOn",
     "Runtime.getProperties",
     "Runtime.releaseObjectGroup",
+    # The heap's used and total size, read without a collection.
+    "Runtime.getHeapUsage",
 }
 _N2 = _N1 | {"Runtime.addBinding", "Runtime.removeBinding"}
 # N3 changes come from a diagnostic build of the hub, so the probe itself gains nothing at N3.
@@ -47,6 +49,7 @@ _PARAMS = {
     "Runtime.callFunctionOn": {"objectId", "functionDeclaration", "arguments", "returnByValue", "silent", "awaitPromise"},
     "Runtime.getProperties": {"objectId", "ownProperties", "accessorPropertiesOnly", "generatePreview"},
     "Runtime.releaseObjectGroup": {"objectGroup"},
+    "Runtime.getHeapUsage": set(),
     "Runtime.addBinding": {"name", "executionContextName"},
     "Runtime.removeBinding": {"name"},
 }

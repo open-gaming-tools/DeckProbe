@@ -28,6 +28,8 @@ so older ``.env`` files keep working through the rename.
   DECKPROBE_CLASS_MAP_GLOBAL       # runtime classmap global var
   DECKPROBE_CLASS_MAP_LS_KEY       # runtime classmap localStorage key
   DECKPROBE_QAM_SECTIONS           # comma-separated QAM CollapsibleSection ids to force-open
+  DECKPROBE_HOST_TAB_ICON          # start of the icon path of a host's plugin-list QAM tab
+  DECKPROBE_HOST_GLOBAL            # global object a host gives its plugins
 """
 
 import os
@@ -53,3 +55,5 @@ SETTINGS_ROUTE         = _env("SETTINGS_ROUTE",         "/plugin/settings")
 CLASS_MAP_GLOBAL       = _env("CLASS_MAP_GLOBAL",       "__PLUGIN_CLASS_MAP")
 CLASS_MAP_LS_KEY       = _env("CLASS_MAP_LS_KEY",       "plugin_class_map")
 QAM_SECTIONS           = _env("QAM_SECTIONS",           "")
+HOST_TAB_ICON          = _env("HOST_TAB_ICON",          "")
+HOST_GLOBAL            = _env("HOST_GLOBAL",            "")

@@ -1,4 +1,4 @@
-// Inspects how Decky's SliderField + showValue chip render at runtime,
+// Inspects how a slider field and its value chip render at runtime,
 // reporting label rect, slider track rect, and the value span (if any).
 // Use when a slider chip is clipping at the panel edge or the label is
 // pushing the bar into too narrow a strip — gives the exact pixel widths

@@ -112,12 +112,18 @@ The filter defaults to substrings derived from `DEVKIT_PROJECT_LABEL`
 and `DEVKIT_ROW_SEL`; override the full list with
 `DEVKIT_CONSOLE_FILTER='myproj,my-row-class,custom-tag'`.
 
-## 6. Open the QAM, click the Decky tab, click your plugin
+## 6. Open the QAM and click a tab by its icon
+
+The tab is your plugin's own, or the one a host lists its plugins under.
+`PROBE_TAB_ICON` is the start of the `d` attribute of the tab icon's
+first path.
 
 ```js
 // deckprobe/diag/qam_open_plugin.cjs
 'use strict';
 const { runAndPrint } = require('./_lib/cdp');
+
+const icon = process.env.PROBE_TAB_ICON || '';
 
 const open = `(function(){
   const ms = SteamUIStore.WindowStore.GamepadUIMainWindowInstance.m_MenuStore;
@@ -126,15 +132,16 @@ const open = `(function(){
 })()`;
 
 const click = `(function(){
+  const icon = ${JSON.stringify(icon)};
   const tabs = Array.from(document.querySelectorAll('[role=tab]'));
   for (let i = 0; i < tabs.length; i++) {
-    const svg = tabs[i].querySelector('svg path');
-    if (svg && svg.getAttribute('d')?.startsWith('M320')) {
+    const path = tabs[i].querySelector('svg path');
+    if (icon && path && path.getAttribute('d')?.startsWith(icon)) {
       tabs[i].click();
       return { clickedTab: i };
     }
   }
-  return { error: 'no decky tab' };
+  return { error: 'no tab with that icon' };
 })()`;
 
 (async () => {
