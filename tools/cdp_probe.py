@@ -32,6 +32,7 @@ CARD_SEL            = S.CARD_SEL
 FOCUS_CLS           = S.FOCUS_CLASS
 VIEWPORT_SEL        = S.VIEWPORT_SEL
 NEWS_SEL            = S.NEWS_SEL
+HOST_GLOBAL         = json.dumps(S.HOST_GLOBAL)
 
 
 def ws_connect(path: str) -> socket.socket:
@@ -398,16 +399,11 @@ FOCUS_EXPR = r"""
       out.mountExists = false;
     }
 
-    // 5. Check DFL, routerHook
-    var dfl = window.DFL || window.deckyFrontendLib;
-    out.hasDFL = !!dfl;
-    if (dfl) {
-      out.dflKeys = Object.keys(dfl).slice(0, 40);
-      out.hasRouterHook = !!dfl.routerHook;
-      if (dfl.routerHook) {
-        out.routerHookKeys = Object.keys(dfl.routerHook).slice(0, 30);
-      }
-    }
+    // 5. The global the host gives its plugins, when DECKPROBE_HOST_GLOBAL names one
+    var hostGlobal = __HOST_GLOBAL__;
+    var host = hostGlobal ? window[hostGlobal] : undefined;
+    out.hasHostGlobal = !!host;
+    if (host) out.hostGlobalKeys = Object.keys(host).slice(0, 40);
 
     return JSON.stringify(out);
   } catch (e) {
@@ -631,7 +627,8 @@ def _apply_selectors(expr: str) -> str:
         .replace(".cE1SaW6jrVUDxcqRtyMo1", NEWS_SEL)
         .replace(".ds-row-scroll", ROW_SEL)
         .replace(".ds-card", CARD_SEL)
-        .replace("gpfocus", FOCUS_CLS))
+        .replace("gpfocus", FOCUS_CLS)
+        .replace("__HOST_GLOBAL__", HOST_GLOBAL))
 
 
 def run_mode(mode: str) -> int:

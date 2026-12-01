@@ -5,6 +5,7 @@ End-to-end examples for using the toolkit against a live Steam Deck.
 ## Table of contents
 
 - [Connection setup](#connection-setup)
+- [Host profiles](#host-profiles)
 - [Running CDP probes](#running-cdp-probes)
 - [Writing a custom probe](#writing-a-custom-probe)
 - [Retargeting to your plugin](#retargeting-to-your-plugin)
@@ -35,8 +36,9 @@ DECK_CDP_PORT=8081           # default CDP port
 Make sure Steam is launched with CEF remote debugging enabled on the
 target device — how, depends on its OS:
 
-- **SteamOS / Steam Deck** — enabled automatically once Decky Loader is
-  installed; no manual step needed.
+- **SteamOS / Steam Deck** — the same file as on a Linux desktop,
+  `touch ~/.steam/steam/.cef-enable-remote-debugging`, then restart
+  Steam. A plugin host may have created it already.
 - **Linux (desktop)** — `touch ~/.steam/steam/.cef-enable-remote-debugging`,
   then restart Steam.
 - **macOS** — `open -a Steam --args -cef-enable-remote-debugging`.
@@ -55,6 +57,45 @@ curl -s http://$DECK_HOST:$DECK_CDP_PORT/json | python3 -m json.tool
 
 You should see a list of CDP targets — at minimum SharedJSContext and
 Steam — Big Picture.
+
+## Host profiles
+
+A host profile is the part of `.env` and `deckprobe.config.json` that
+points DeckProbe at the host your plugin runs in: where the client's
+debugging port is, how the Quick Access tab of your plugin is reached,
+and which folders hold your own probes and suites. DeckProbe ships none;
+each project writes its own.
+
+A host that serves the debugging port on the device's network and lists
+its plugins under one Quick Access tab:
+
+```bash
+# .env
+DECK_HOST=192.168.1.42
+DECK_CDP_PORT=8081
+DECKPROBE_HOST_TAB_ICON=M12    # start of that tab icon's path
+DECKPROBE_HOST_GLOBAL=__HOST   # the global it gives its plugins, if any
+```
+
+```json
+{
+  "diag_dirs": ["scripts/deckprobe-ext/diag"],
+  "uitests_suites_dir": "scripts/deckprobe-ext/uitests/suites"
+}
+```
+
+ShelvesHub: the client lists its targets on loopback only, on port 8080,
+so reach it through an SSH tunnel. Each plugin has its own Quick Access
+tab, so there is no plugin-list tab to name, and the guarded probe
+refuses to run while a `shelveshub` process runs on this machine.
+
+```bash
+ssh -N -L 18080:127.0.0.1:8080 deck@192.168.1.42 &
+# .env
+DECK_HOST=192.168.1.42
+DECK_CDP_HOST=127.0.0.1
+DECK_CDP_PORT=18080
+```
 
 ## Running CDP probes
 
@@ -211,8 +252,8 @@ see `profiles.py`'s `_add_charging_trigger` for the pattern. `--video-fps`
 and (for finer control) `Context.start_recording()`/`.stop_recording()` in a
 suite file are there to tune frame rate/quality. Host-agnostic by
 construction — this talks to whatever CDP target `DECK_CDP_HOST`/
-`DECK_CDP_PORT` exposes, the same regardless of whether the app under test
-is currently loaded via Decky Loader or a standalone host.
+`DECK_CDP_PORT` exposes, the same whichever host loaded the app under
+test.
 
 ## Video scenarios (deliberate recordings, not test byproducts)
 
@@ -308,7 +349,7 @@ You can also pass the full 32-char target id directly.
 - **`offsetHeight === 0`** — Steam often renders hidden containers as
   zero-height shells. Use `getBoundingClientRect()` AND check for
   visible focusable descendants instead of trusting `offsetHeight`.
-- **Promise hangs forever** — wrap any backend RPC in a timeout. Decky
-  RPCs occasionally stall and the CDP probe never returns.
+- **Promise hangs forever** — wrap any backend call in a timeout. Backend
+  calls occasionally stall and the CDP probe never returns.
 - **Stale classes** — re-run `inject_classmap.py` after a Steam update,
   or your selectors will miss everything Steam now hashes differently.

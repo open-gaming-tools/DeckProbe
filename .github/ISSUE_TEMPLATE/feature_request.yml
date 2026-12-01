@@ -6,8 +6,8 @@ body:
     attributes:
       value: |
         DeckProbe's scope is intentionally narrow: generic CDP / SSH /
-        screenshot / perf primitives that every Decky plugin author can
-        reuse. Project-specific additions belong in the consumer's
+        screenshot / perf primitives that any Steam client plugin author
+        can reuse. Project-specific additions belong in the consumer's
         `scripts/deckprobe-ext/` folder.
   - type: textarea
     id: feature

@@ -139,7 +139,7 @@ Direct dependencies are reviewed for:
 * When sharing CDP probe output for support, scrub `DECK_HOST`,
   `DECK_USER`, and any tokens that may have surfaced in console
   captures
-* Keep SteamOS and Decky Loader updated on the target device
+* Keep SteamOS and the plugin host updated on the target device
 
 ---
 

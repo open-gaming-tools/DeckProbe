@@ -4,7 +4,7 @@
     env.sh python3 tools/operator_keys_deck.py ctrl+2 down down
     env.sh python3 tools/operator_keys_deck.py --dry-run esc
 
-Keys: up down left right enter esc tab f12 ctrl+1 ctrl+2. One run is one sequence of at most 12
+Keys: up down left right enter esc tab f9 f12 ctrl+1 ctrl+2. One run is one sequence of at most 12
 keys with a pause between them; the keyboard exists only for the run. It never types text.
 
 The same file runs on both sides: here it checks the sequence and sends itself over SSH
@@ -23,7 +23,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-KEYS = {"esc": 1, "tab": 15, "enter": 28, "f12": 88, "up": 103, "left": 105, "right": 106, "down": 108}
+KEYS = {"esc": 1, "tab": 15, "enter": 28, "f9": 67, "f12": 88, "up": 103, "left": 105, "right": 106, "down": 108}
 CTRL, CHORD_KEYS = 29, {"1": 2, "2": 3}
 MAX_KEYS = 12
 

@@ -16,8 +16,8 @@
 
 Toolkit for developing Steam Deck plugins against a live device — CDP
 probes, screenshot pipeline, perf bench, UI-test runner. The scaffold
-is generic and can be dropped into any Decky plugin repo as a reference
-or a git submodule.
+is generic and can be dropped into any Steam client plugin repo as a
+reference or a git submodule, whichever host loads the plugin.
 
 > Support repo, not a published library. No releases, no semver.
 > Changes are logged by date in `CHANGELOG.md` for traceability.
@@ -47,9 +47,9 @@ or a git submodule.
   the deck so probes and overlays adapt when Steam bumps its
   CSS-Modules hashes.
 - **`lib/selectors.py`** + **`lib/selectors.cjs`** — central selector
-  registry. Defaults are example values for a typical Decky shelf
-  plugin; override per-plugin via `DECKPROBE_*` env vars or a
-  `deckprobe.config.json` file without forking the toolkit.
+  registry. Defaults are example values only; override per plugin via
+  `DECKPROBE_*` env vars or a `deckprobe.config.json` file without
+  forking the toolkit.
 - **`diag/`** — library of `.cjs` probes that pipe through `cdp.cjs`
   and pick up env-driven selector substitution automatically. Some
   are template-style and clearly named; the rest are generic.
@@ -85,8 +85,9 @@ python3 deckprobe/cli.py diag run diag_layout
 python3 deckprobe/cli.py probe --mode smoke
 ```
 
-See [`docs/`](docs/) for end-to-end usage examples + how to retarget
-the toolkit against a different plugin.
+See [`docs/`](docs/) for end-to-end usage examples, the host profiles
+(the target, port and folders for the host your plugin runs in) and how
+to retarget the toolkit against a different plugin.
 
 ## Guarded probe
 

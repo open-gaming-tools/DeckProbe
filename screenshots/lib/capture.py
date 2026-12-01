@@ -123,7 +123,7 @@ def _qam_panel_clip(session: Session) -> Optional[dict]:
     return rect
 
 
-# A Decky/Steam modal overlay paints a frosted-glass `backdrop-filter: blur()`
+# A Steam modal overlay paints a frosted-glass `backdrop-filter: blur()`
 # scrim. Under fromSurface=true that blur bleeds onto the modal content (the
 # whole capture comes out blurry); the system-compositor surface
 # (fromSurface=false) composites backdrop-filter correctly, so we switch

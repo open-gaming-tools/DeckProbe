@@ -3,6 +3,12 @@
 > Support tooling. No releases, no semver. Entries are logged by date
 > for traceability only.
 
+## [2026-12-01]
+
+- Host profiles in `docs/README.md`: the target, port and folders each project sets for the host its plugin runs in.
+- `DECKPROBE_HOST_TAB_ICON` names the Quick Access tab a host lists its plugins under, for the screenshot navigation; without it the last tab is used. `DECKPROBE_HOST_GLOBAL` names the global the focus probe lists, now reported as `hasHostGlobal` and `hostGlobalKeys`.
+- The clone-count workflow reads the gist's owner from the `GIST_OWNER` variable.
+
 ## [2026-11-13]
 
 - Guarded probe: `N1` lists a kept object's own and internal properties (`"properties"`, which can keep one value for the next read) and passes kept objects to calls by reference (`"refs"`); a function's source text is kept only as its length.
@@ -100,7 +106,7 @@
   third-party plugin's guessed method names, kept the fully generic
   window-object scan). Removed `tmp_shimmer_probe.js` (inspects this
   repo's own reference plugin's shimmer element specifically, not
-  reusable) and `tmp_unifideck_probe.js` (fully superseded by the now-generic
+  reusable), an older one-off tabs probe (fully superseded by the now-generic
   `tabs_probe.js`) and `deep_tree.js` (unreferenced anywhere, hardcoded
   a specific plugin's mount id).
 
@@ -137,7 +143,7 @@
 ## [2026-06-17]
 
 - Generic-toolkit framing across all docs, comments, and examples.
-  Selector defaults stay as widely-used Decky-plugin examples but are
+  Selector defaults stay as plugin examples but are
   framed as overrideable from the start; every diag / probe / screenshot
   scenario calls through `applySelectors(expr)` so project-specific
   identifiers swap in via env vars without touching the toolkit source.

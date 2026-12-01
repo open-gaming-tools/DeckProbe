@@ -1,4 +1,4 @@
-<!-- PR title format: `[area] short summary` — e.g. `[cli] resolve relative screenshot script paths` or `[diag] add Quick Search keyboard probe`. -->
+<!-- PR title format: `type(optional scope): summary`, lowercase, at most 72 characters, no final period — e.g. `fix(cli): resolve relative screenshot script paths` or `feat(diag): add a quick search keyboard probe`. -->
 
 ## Summary
 

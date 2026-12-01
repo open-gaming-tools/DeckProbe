@@ -9,9 +9,10 @@ name: GitHub Clones
 #                 scope. Generate at https://github.com/settings/tokens
 #
 # Required repository variables (Settings → Secrets and variables → Actions → Variables):
-#   GIST_ID — id of the public gist hosting `clone.json` for this repo.
-#             Create an empty public gist named `clone.json` once, then
-#             copy the alphanumeric id from its URL into this variable.
+#   GIST_ID    — id of the public gist hosting `clone.json` for this repo.
+#                Create an empty public gist named `clone.json` once, then
+#                copy the alphanumeric id from its URL into this variable.
+#   GIST_OWNER — the account that owns that gist, which need not own the repo.
 
 on:
   schedule:
@@ -24,12 +25,13 @@ permissions:
 jobs:
   clones:
     runs-on: ubuntu-latest
-    if: vars.GIST_ID != ''
+    if: vars.GIST_ID != '' && vars.GIST_OWNER != ''
     steps:
       - name: Update clone-count gist
         env:
           GITHUB_TOKEN: ${{ secrets.GIST_SECRET }}
           GIST_ID: ${{ vars.GIST_ID }}
+          GIST_OWNER: ${{ vars.GIST_OWNER }}
           REPO: ${{ github.repository }}
         run: |
           python3 - <<'EOF'
@@ -37,6 +39,7 @@ jobs:
 
           token   = os.environ["GITHUB_TOKEN"]
           gist_id = os.environ["GIST_ID"]
+          owner   = os.environ["GIST_OWNER"]
           repo    = os.environ["REPO"]
 
           def gh(url, method="GET", data=None):
@@ -85,7 +88,6 @@ jobs:
               data={"files": {"clone.json": {"content": json.dumps(payload, indent=2)}}},
           )
 
-          owner = repo.split("/")[0]
           gist_url = f"https://gist.github.com/{owner}/{gist_id}"
           raw_url  = f"https://gist.githubusercontent.com/{owner}/{gist_id}/raw/clone.json"
           badge = (
