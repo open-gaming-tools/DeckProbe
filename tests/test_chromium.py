@@ -41,8 +41,9 @@ class ChromiumTest(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.mkdtemp(prefix="deckprobe-test-")
         cls.port = free_port()
+        # why: Linux CI runners refuse Chromium's sandbox, and the page under test is local
         cls.browser = subprocess.Popen(
-            [CHROMIUM, "--headless=new", f"--remote-debugging-port={cls.port}",
+            [CHROMIUM, "--headless=new", "--no-sandbox", f"--remote-debugging-port={cls.port}",
              f"--user-data-dir={os.path.join(cls.tmp, 'profile')}", "--no-first-run", "--no-default-browser-check", PAGE],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         deadline = time.monotonic() + 30
