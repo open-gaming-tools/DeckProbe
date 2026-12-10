@@ -3,6 +3,10 @@
 > Support tooling. No releases, no semver. Entries are logged by date
 > for traceability only.
 
+## [2026-12-10]
+
+- The README's badges sit centered under the logo and point at the repository's current address.
+
 ## [2026-12-01]
 
 - Host profiles in `docs/README.md`: the target, port and folders each project sets for the host its plugin runs in.
