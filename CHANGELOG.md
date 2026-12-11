@@ -3,6 +3,10 @@
 > Support tooling. No releases, no semver. Entries are logged by date
 > for traceability only.
 
+## [2026-12-21]
+
+- The clone-count workflow runs again without the `GIST_OWNER` variable, reading the gist's owner from the gist itself, and a missing variable, secret or permission now fails the run with a message instead of skipping it.
+
 ## [2026-12-10]
 
 - The README's badges sit centered under the logo and point at the repository's current address.

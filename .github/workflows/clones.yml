@@ -12,7 +12,12 @@ name: GitHub Clones
 #   GIST_ID    — id of the public gist hosting `clone.json` for this repo.
 #                Create an empty public gist named `clone.json` once, then
 #                copy the alphanumeric id from its URL into this variable.
-#   GIST_OWNER — the account that owns that gist, which need not own the repo.
+#   GIST_OWNER — optional: the account that owns that gist. When it is not
+#                set, the owner is read from the gist itself.
+#
+# A missing variable or secret, or a token that cannot read this
+# repository's traffic, fails the run with a message that says which,
+# instead of skipping the job without a word.
 
 on:
   schedule:
@@ -25,7 +30,6 @@ permissions:
 jobs:
   clones:
     runs-on: ubuntu-latest
-    if: vars.GIST_ID != '' && vars.GIST_OWNER != ''
     steps:
       - name: Update clone-count gist
         env:
@@ -35,12 +39,21 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           python3 - <<'EOF'
-          import json, os, urllib.request, urllib.error
+          import json, os, sys, urllib.request, urllib.error
 
-          token   = os.environ["GITHUB_TOKEN"]
-          gist_id = os.environ["GIST_ID"]
-          owner   = os.environ["GIST_OWNER"]
+          token   = os.environ.get("GITHUB_TOKEN", "")
+          gist_id = os.environ.get("GIST_ID", "")
+          owner   = os.environ.get("GIST_OWNER", "")
           repo    = os.environ["REPO"]
+
+          def fail(message):
+              print(f"::error::{message}")
+              sys.exit(1)
+
+          if not gist_id:
+              fail("The GIST_ID repository variable is not set, so the clones badge cannot be updated.")
+          if not token:
+              fail("The GIST_SECRET repository secret is not set, so the clones badge cannot be updated.")
 
           def gh(url, method="GET", data=None):
               req = urllib.request.Request(
@@ -51,8 +64,12 @@ jobs:
                   method=method,
                   data=json.dumps(data).encode() if data else None,
               )
-              with urllib.request.urlopen(req) as r:
-                  return json.loads(r.read())
+              try:
+                  with urllib.request.urlopen(req) as r:
+                      return json.loads(r.read())
+              except urllib.error.HTTPError as e:
+                  fail(f"{method} {url} answered HTTP {e.code}. Check that GIST_SECRET "
+                       f"can read {repo}'s traffic and write gist {gist_id}.")
 
           # Fetch today's clone traffic (last 14 days)
           traffic = gh(f"https://api.github.com/repos/{repo}/traffic/clones")
@@ -60,6 +77,7 @@ jobs:
 
           # Read existing accumulated data from gist
           gist = gh(f"https://api.github.com/gists/{gist_id}")
+          owner = owner or gist.get("owner", {}).get("login", "")
           raw = gist.get("files", {}).get("clone.json", {}).get("content", "{}")
           try:
               accumulated = json.loads(raw).get("dates", {})
