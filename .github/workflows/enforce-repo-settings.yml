@@ -1,0 +1,25 @@
+name: Enforce repository settings
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Read the current settings and print what would change; change nothing.
+        type: boolean
+        default: true
+  schedule:
+    - cron: "17 5 * * 1" # Mondays at 05:17, Brasília time
+      timezone: America/Sao_Paulo
+
+permissions: {}
+
+jobs:
+  enforce:
+    uses: open-gaming-tools/.github/.github/workflows/enforce-repo-settings.yml@main
+    with:
+      # The checks this repository's CI reports on a pull request, separated by commas.
+      required-checks: "tests / tests,Python syntax + ruff smoke,Node .cjs syntax,title / title"
+      app-client-id: ${{ vars.ORG_BOT_CLIENT_ID }}
+      dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
+    secrets:
+      app-private-key: ${{ secrets.ORG_BOT_PRIVATE_KEY }}
