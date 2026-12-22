@@ -1,4 +1,4 @@
-<!-- PR title format: `type(optional scope): summary`, lowercase, at most 72 characters, no final period — e.g. `fix(cli): resolve relative screenshot script paths` or `feat(diag): add a quick search keyboard probe`. -->
+<!-- PR title format: `type(optional scope): summary`, lowercase, at most 72 characters, no final period, e.g. `fix(cli): resolve relative scenario paths` or `feat(explore): list a store's fields`. The title becomes the CHANGELOG line. -->
 
 ## Summary
 
@@ -6,26 +6,19 @@
 
 ## Scope check
 
-- [ ] This stays project-agnostic (no plugin-specific selectors / state
-      globals; new selectors flow through `lib/selectors.{py,cjs}` with a
-      sensible default and a `DECKPROBE_*` override).
-- [ ] No new third-party dependencies (Python stdlib only; `ws` is the
-      only Node dep DeckProbe ships).
-- [ ] Updates [`CHANGELOG.md`](../CHANGELOG.md) under today's date.
-- [ ] Updates [`README.md`](../README.md) when adding a new public CLI
-      flag / pnpm script / convention-file key.
+- [ ] Stays project-agnostic: no plugin-specific selectors or globals; a new selector goes through
+      `lib/selectors.py` with a placeholder default and a `DECKPROBE_*` override.
+- [ ] No new third-party dependencies (Python standard library only).
+- [ ] Updates [`README.md`](../README.md) and the `--help` text when adding a command, flag or config key.
 
 ## Testing
 
-<!-- How was this verified? Local CLI run, probe against a real Deck,
-     UI-test suite, etc. Paste the command + relevant output. -->
+<!-- How was this verified? Offline tests, a run against a client, a UI suite. Paste the command and the relevant output. -->
 
 ```
-$ python3 deckprobe/cli.py …
+$ python3 -I -m unittest discover -s tests -t .
 ```
 
 ## Compatibility
 
-- [ ] Works against the Deck Shelves consumer's setup.
-- [ ] No silent breaking changes for other consumers (env var rename,
-      removed CLI flag, dropped selector default).
+- [ ] Earlier command names, flags and environment variables keep working, or the change says which ones go.

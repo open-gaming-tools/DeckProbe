@@ -130,7 +130,9 @@ class HandshakeTest(unittest.TestCase):
 
     def test_checks_the_accept_header_and_keeps_early_frames(self):
         def good(key):
-            return base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+            return base64.b64encode(
+                hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+            ).decode()
 
         sock = _ws_handshake("127.0.0.1", self.serve(good), "/devtools/page/x")
         self.addCleanup(sock.close)

@@ -2,66 +2,47 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://example.invalid/deckprobe.config.schema.json",
   "title": "DeckProbe project config",
-  "description": "Convention file that lives at the parent repo root (deckprobe.config.json). Every entry projects into a matching DECKPROBE_* environment variable when the toolkit boots. Pre-existing env vars always win.",
+  "description": "deckprobe.config.json, found going up from the DeckProbe checkout. Every entry becomes a DECKPROBE_* environment variable when DeckProbe starts; a variable already set wins. Relative paths are taken from the file's folder.",
   "type": "object",
   "additionalProperties": true,
   "properties": {
     "$schema": { "type": "string" },
     "selectors": {
       "type": "object",
-      "description": "DOM selectors / global var names / route the toolkit probes target. Each key becomes DECKPROBE_<key>.",
+      "description": "Selectors, routes and globals of the project under test. Each key becomes DECKPROBE_<key>.",
       "additionalProperties": { "type": "string" },
       "properties": {
-        "HOME_MOUNT_ID":          { "type": "string", "description": "Host page root mount id" },
-        "QAM_SCOPE_SEL":          { "type": "string", "description": "QAM panel scope selector" },
-        "ROOT_SEL":               { "type": "string", "description": "Plugin root selector" },
-        "SHELF_SEL":              { "type": "string", "description": "Repeating shelf-container selector" },
-        "ROW_SEL":                { "type": "string", "description": "Horizontal row container selector" },
-        "CARD_SEL":               { "type": "string", "description": "Card selector inside a row" },
-        "FOCUS_CLASS":            { "type": "string", "description": "Focused-card class name" },
-        "VIEWPORT_SEL":           { "type": "string", "description": "Outer viewport container" },
-        "NEWS_SEL":               { "type": "string", "description": "Native promo / news container" },
-        "COLLAPSIBLE_HEADER_SEL": { "type": "string", "description": "Collapsible section header" },
-        "ABOUT_ROUTE":            { "type": "string", "description": "About / docs route" },
-        "CLASS_MAP_GLOBAL":       { "type": "string", "description": "Runtime classmap global var" },
-        "CLASS_MAP_LS_KEY":       { "type": "string", "description": "Runtime classmap localStorage key" },
-        "PROJECT_LABEL":          { "type": "string", "description": "Console-filter label" },
-        "SETTINGS_GLOBAL":        { "type": "string", "description": "Shared-settings global var" },
-        "QAM_SECTIONS":           { "type": "string", "description": "Comma-separated QAM CollapsibleSection ids to force-open before a screenshot" },
-        "HOST_TAB_ICON":          { "type": "string", "description": "Start of the icon path of a host's plugin-list QAM tab, for hosts that list plugins under one tab" },
-        "HOST_GLOBAL":            { "type": "string", "description": "Global object a host gives its plugins, listed by the focus probe" }
+        "HOME_MOUNT_ID": { "type": "string", "description": "Id of the project's root element on the Home page" },
+        "QAM_SCOPE_SEL": { "type": "string", "description": "The project's element in the Quick Access panel" },
+        "ROOT_SEL": { "type": "string", "description": "The project's root element" },
+        "GROUP_SEL": { "type": "string", "description": "A repeating group container" },
+        "SHELF_SEL": { "type": "string", "description": "Earlier name of GROUP_SEL, read through 0.1.x" },
+        "ROW_SEL": { "type": "string", "description": "A horizontal row container" },
+        "CARD_SEL": { "type": "string", "description": "A card inside a row" },
+        "FOCUS_CLASS": { "type": "string", "description": "Class name of the focused card" },
+        "VIEWPORT_SEL": { "type": "string", "description": "The page's outer container" },
+        "BEFORE_SEL": { "type": "string", "description": "An element the project's mount must come before; the smoke probe checks the order only when this is set" },
+        "NEWS_SEL": { "type": "string", "description": "Earlier name of BEFORE_SEL, read through 0.1.x" },
+        "ABOUT_ROUTE": { "type": "string", "description": "The project's about route" },
+        "SETTINGS_ROUTE": { "type": "string", "description": "The project's settings route" },
+        "HOST_GLOBAL": { "type": "string", "description": "Global object a host gives its plugins, listed by the focus probe" },
+        "LOCALE_HOOK": { "type": "string", "description": "Global function that switches the project's UI language, called with a locale tag before UI tests" }
       }
     },
     "diag_dirs": {
-      "description": "Extra directories scanned by `cli.py diag list/run`. Paths are anchored to the parent repo root when relative. Becomes DECKPROBE_DIAG_DIRS (os.pathsep-joined: ':' on macOS/Linux/SteamOS, ';' on Windows).",
-      "oneOf": [
-        { "type": "string" },
-        { "type": "array", "items": { "type": "string" } }
-      ]
+      "description": "Folders `deckprobe explore diag` lists and runs scripts from. Becomes DECKPROBE_DIAG_DIRS.",
+      "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
     },
-    "uitests_suites_dir": {
-      "type": "string",
-      "description": "Default --suites-dir for `python -m deckprobe.uitests.run`. Becomes DECKPROBE_UITESTS_SUITES_DIR."
+    "snippet_dirs": {
+      "description": "Folders `deckprobe run` looks for snippets in, after the bundled ones. Becomes DECKPROBE_SNIPPET_DIRS.",
+      "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
     },
-    "screenshots_scenarios_dir": {
-      "type": "string",
-      "description": "Default --scenarios-dir for `python -m deckprobe.screenshots.run` (dir of @register scenario *.py). Becomes DECKPROBE_SCREENSHOTS_SCENARIOS_DIR."
-    },
-    "screenshots_dir": {
-      "type": "string",
-      "description": "Output directory for captured screenshots. Defaults to `<parent_root>/screenshots/` (created on first use). Becomes DECKPROBE_SCREENSHOTS_DIR."
-    },
-    "videos_scenarios_dir": {
-      "type": "string",
-      "description": "Default --scenarios-dir for `python -m deckprobe.videos.run` (dir of @register scenario *.py). Becomes DECKPROBE_VIDEOS_SCENARIOS_DIR."
-    },
-    "videos_dir": {
-      "type": "string",
-      "description": "Output directory for recorded .mp4 files. Accepts an absolute path outside the repo (recordings are large binaries, usually kept out of version control) — defaults to `<parent_root>/tmp/videos/` when unset. Becomes DECKPROBE_VIDEOS_DIR."
-    },
-    "perf_bench_config": {
-      "type": "string",
-      "description": "Default --config path for `deckprobe/perf-bench.py`. Becomes DECKPROBE_PERF_BENCH_CONFIG."
-    }
+    "uitests_suites_dir": { "type": "string", "description": "Default --suites-dir of `deckprobe test ui`. Becomes DECKPROBE_UITESTS_SUITES_DIR." },
+    "uitests_dir": { "type": "string", "description": "Output folder of `deckprobe test ui`. Becomes DECKPROBE_UITESTS_DIR." },
+    "screenshots_scenarios_dir": { "type": "string", "description": "Default --scenarios-dir of `deckprobe capture screenshot`. Becomes DECKPROBE_SCREENSHOTS_SCENARIOS_DIR." },
+    "screenshots_dir": { "type": "string", "description": "Output folder for screenshots; ~/.cache/deckprobe/screenshots when unset. Becomes DECKPROBE_SCREENSHOTS_DIR." },
+    "videos_scenarios_dir": { "type": "string", "description": "Default --scenarios-dir of `deckprobe capture video`. Becomes DECKPROBE_VIDEOS_SCENARIOS_DIR." },
+    "videos_dir": { "type": "string", "description": "Output folder for recordings; ~/.cache/deckprobe/videos when unset. Becomes DECKPROBE_VIDEOS_DIR." },
+    "perf_bench_config": { "type": "string", "description": "Default --config of `deckprobe measure perf`. Becomes DECKPROBE_PERF_BENCH_CONFIG." }
   }
 }

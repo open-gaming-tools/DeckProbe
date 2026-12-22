@@ -1,0 +1,12 @@
+line-length = 120
+
+[lint]
+# Bug-catching rules, the line length and a ceiling of 5 on each function's complexity.
+select = ["F", "E9", "E501", "C901"]
+
+[lint.mccabe]
+max-complexity = 5
+
+[lint.per-file-ignores]
+# From before these limits; each file leaves this list when it is next changed.
+"tools/operator_keys_mac.py" = ["C901", "E501"]

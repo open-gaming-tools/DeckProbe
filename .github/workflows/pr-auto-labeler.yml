@@ -17,7 +17,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Apply area::* labels
@@ -32,21 +31,25 @@ jobs:
             // First folder segment → area label.
             const AREA_BY_PREFIX = {
               'cli.py':         'area::cli',
+              'deckprobe':      'area::cli',
+              'commands/':      'area::cli',
               'cdp.py':         'area::cdp',
-              'cdp.cjs':        'area::cdp',
               'perf-bench.py':  'area::perf',
-              'diag/':          'area::diag',
+              'snippets/':      'area::snippets',
               'tools/':         'area::tools',
               'screenshots/':   'area::screenshots',
+              'videos/':        'area::screenshots',
               'uitests/':       'area::uitests',
               'lib/':           'area::lib',
+              'tests/':         'area::tests',
               'docs/':          'area::docs',
               '.github/':       'area::ci',
+              'ruff.toml':      'area::ci',
+              'biome.json':     'area::ci',
               'README.md':      'area::docs',
               'CHANGELOG.md':   'area::docs',
               'CONTRIBUTING.md': 'area::docs',
               'SECURITY.md':    'area::docs',
-              'CODE_OF_CONDUCT.md': 'area::docs',
             };
             const wanted = new Set();
             for (const f of files) {

@@ -1,4 +1,4 @@
-"""Probe discipline for a live client: levels, allowed methods and the checks made before a batch.
+"""Rules for the guarded probe: levels, allowed methods and the checks made before a run.
 
 Nothing here sends anything. `check_message` runs on every message before it goes out, so a
 refusal always means the message was never sent.
@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import os
 import shutil
-import socket
+import stat
 import subprocess
+import tempfile
 import time
 from typing import Any, Callable, Dict, List, Optional
+
+from .cdp import LOOPBACK, is_loopback, resolve
 
 LEVELS = ("N0", "N1", "N2", "N3")
 
@@ -26,7 +29,7 @@ _N1 = _N0 | {
     "Runtime.getHeapUsage",
 }
 _N2 = _N1 | {"Runtime.addBinding", "Runtime.removeBinding"}
-# N3 changes come from a diagnostic build of the hub, so the probe itself gains nothing at N3.
+# At N3 the changes come from the build under test, so the probe itself gains nothing.
 ALLOWED = {"N0": _N0, "N1": _N1, "N2": _N2, "N3": _N2}
 
 # Refused at every level, before the allowlist. A name ending in "." covers the whole domain.
@@ -46,7 +49,14 @@ NEVER = (
 
 _PARAMS = {
     "Runtime.evaluate": {"expression", "returnByValue", "silent", "timeout", "awaitPromise", "objectGroup"},
-    "Runtime.callFunctionOn": {"objectId", "functionDeclaration", "arguments", "returnByValue", "silent", "awaitPromise"},
+    "Runtime.callFunctionOn": {
+        "objectId",
+        "functionDeclaration",
+        "arguments",
+        "returnByValue",
+        "silent",
+        "awaitPromise",
+    },
     "Runtime.getProperties": {"objectId", "ownProperties", "accessorPropertiesOnly", "generatePreview"},
     "Runtime.releaseObjectGroup": {"objectGroup"},
     "Runtime.getHeapUsage": set(),
@@ -61,7 +71,6 @@ PROPERTY_LISTING = {"ownProperties": True, "accessorPropertiesOnly": False, "gen
 # /json/new, /json/close and /json/activate act on targets, so only these two are read.
 HTTP_PATHS = ("/json/version", "/json/list")
 
-LOOPBACK = ("127.0.0.1", "::1")
 DEFAULT_TIMEOUT_MS = 1000
 MAX_TIMEOUT_MS = 5000
 DEADLINE_S = 10.0
@@ -69,10 +78,11 @@ MAX_RESULT_BYTES = 64 * 1024
 SLOW_MS = 50.0
 SETTLE_S = 10.0
 LIST_INTERVAL_S = 1.0
-OBJECT_GROUP = "shProbe"
-SCRATCH_PREFIX = "__shProbe_"
+OBJECT_GROUP = "deckprobe"
+SCRATCH_PREFIX = "__deckprobe_"
+# The earlier prefix still works for binding names until the next minor version.
+SCRATCH_PREFIXES = (SCRATCH_PREFIX, "__shProbe_")
 SHARED_CONTEXT = "SharedJSContext"
-HUB_PROCESS = "shelveshub"
 
 
 class Refused(Exception):
@@ -99,28 +109,35 @@ def check_message(level: str, method: str, params: Optional[Dict[str, Any]] = No
     extra = sorted(set(params) - _PARAMS.get(method, set()))
     if extra:
         raise Refused(f"{method}: parameters not allowed: {', '.join(extra)}")
-    if method == "Runtime.evaluate":
-        _check_evaluate(level, params)
-    elif method == "Runtime.callFunctionOn":
-        if not params.get("objectId") or not isinstance(params.get("functionDeclaration"), str):
-            raise Refused("Runtime.callFunctionOn needs an objectId and a functionDeclaration")
-        if params.get("returnByValue") is not True or params.get("silent") is not True:
-            raise Refused("Runtime.callFunctionOn must return by value and be silent")
-        arguments = params.get("arguments", [])
-        if not isinstance(arguments, list) or not all(_is_argument(a) for a in arguments):
-            raise Refused("Runtime.callFunctionOn takes each argument as {value} or {objectId}")
-    elif method == "Runtime.getProperties":
-        if not params.get("objectId"):
-            raise Refused("Runtime.getProperties needs an objectId")
-        if any(params.get(k) is not v for k, v in PROPERTY_LISTING.items()):
-            raise Refused("Runtime.getProperties lists own properties only, with no preview and accessors left uncalled "
-                          "(ownProperties true, accessorPropertiesOnly false, generatePreview false)")
-    elif method == "Runtime.releaseObjectGroup":
-        if params.get("objectGroup") != OBJECT_GROUP:
-            raise Refused(f"only the {OBJECT_GROUP!r} object group is released")
-    elif method in ("Runtime.addBinding", "Runtime.removeBinding"):
-        if not str(params.get("name", "")).startswith(SCRATCH_PREFIX):
-            raise Refused(f"{method}: the binding name must start with {SCRATCH_PREFIX}")
+    _SHAPES.get(method, lambda _level, _params: None)(level, params)
+
+
+def _check_call(_level: str, params: Dict[str, Any]) -> None:
+    if not params.get("objectId") or not isinstance(params.get("functionDeclaration"), str):
+        raise Refused("Runtime.callFunctionOn needs an objectId and a functionDeclaration")
+    if params.get("returnByValue") is not True or params.get("silent") is not True:
+        raise Refused("Runtime.callFunctionOn must return by value and be silent")
+    arguments = params.get("arguments", [])
+    if not isinstance(arguments, list) or not all(_is_argument(a) for a in arguments):
+        raise Refused("Runtime.callFunctionOn takes each argument as {value} or {objectId}")
+
+
+def _check_listing(_level: str, params: Dict[str, Any]) -> None:
+    if not params.get("objectId"):
+        raise Refused("Runtime.getProperties needs an objectId")
+    if any(params.get(k) is not v for k, v in PROPERTY_LISTING.items()):
+        raise Refused("Runtime.getProperties lists own properties only, with no preview and accessors left uncalled "
+                      "(ownProperties true, accessorPropertiesOnly false, generatePreview false)")
+
+
+def _check_release(_level: str, params: Dict[str, Any]) -> None:
+    if params.get("objectGroup") != OBJECT_GROUP:
+        raise Refused(f"only the {OBJECT_GROUP!r} object group is released")
+
+
+def _check_binding(_level: str, params: Dict[str, Any]) -> None:
+    if not str(params.get("name", "")).startswith(SCRATCH_PREFIXES):
+        raise Refused(f"a binding name must start with {SCRATCH_PREFIX}")
 
 
 def _is_argument(argument: Any) -> bool:
@@ -137,15 +154,30 @@ def _check_evaluate(level: str, params: Dict[str, Any]) -> None:
     timeout = params.get("timeout")
     if isinstance(timeout, bool) or not isinstance(timeout, int) or not 0 < timeout <= MAX_TIMEOUT_MS:
         raise Refused(f"Runtime.evaluate needs a timeout of 1 to {MAX_TIMEOUT_MS} ms")
-    by_value = params.get("returnByValue") is True
+    (_check_n0_read if level == "N0" else _check_kept)(params)
+
+
+def _check_n0_read(params: Dict[str, Any]) -> None:
+    if params.get("returnByValue") is not True or params.get("awaitPromise") or params.get("objectGroup") is not None:
+        raise Refused("N0 reads return by value, without awaitPromise or an object group")
+
+
+def _check_kept(params: Dict[str, Any]) -> None:
     group = params.get("objectGroup")
-    if level == "N0":
-        if not by_value or params.get("awaitPromise") or group is not None:
-            raise Refused("N0 reads return by value, without awaitPromise or an object group")
-    elif group is not None and group != OBJECT_GROUP:
+    if group is not None and group != OBJECT_GROUP:
         raise Refused(f"objects are kept only in the {OBJECT_GROUP!r} group")
-    elif not by_value and group is None:
+    if params.get("returnByValue") is not True and group is None:
         raise Refused(f"an object returned by reference goes in the {OBJECT_GROUP!r} group")
+
+
+_SHAPES: Dict[str, Callable[[str, Dict[str, Any]], None]] = {
+    "Runtime.evaluate": _check_evaluate,
+    "Runtime.callFunctionOn": _check_call,
+    "Runtime.getProperties": _check_listing,
+    "Runtime.releaseObjectGroup": _check_release,
+    "Runtime.addBinding": _check_binding,
+    "Runtime.removeBinding": _check_binding,
+}
 
 
 def check_http_path(path: str) -> None:
@@ -154,39 +186,32 @@ def check_http_path(path: str) -> None:
 
 
 def loopback_address(host: str, port: int) -> str:
-    """Resolve `host` and return the loopback address to connect to; an SSH tunnel counts."""
-    name = host
-    for prefix in ("http://", "https://", "ws://", "wss://"):
-        if name.startswith(prefix):
-            name = name[len(prefix):]
-    name = name.strip("[]")
+    """Resolve `host` and return the loopback address to connect to; an SSH tunnel counts. Unlike
+    the other commands, the guarded probe never takes a LAN address."""
     try:
-        infos = socket.getaddrinfo(name, port, type=socket.SOCK_STREAM)
-    except socket.gaierror as e:
+        addresses = resolve(host, port)
+    except OSError as e:
         raise Refused(f"cannot resolve {host!r}: {e}") from None
-    addresses = {info[4][0] for info in infos}
-    outside = sorted(addresses - set(LOOPBACK))
-    if outside or not addresses:
-        raise Refused(
-            f"{host} resolves to {', '.join(outside) or 'nothing'}; the probe only talks to "
-            "127.0.0.1 or ::1 (reach a device through an SSH tunnel)"
-        )
+    if not is_loopback(addresses):
+        outside = sorted(addresses - set(LOOPBACK))
+        raise Refused(f"{host} resolves to {', '.join(outside) or 'nothing'}; the probe only talks to "
+                      "127.0.0.1 or ::1 (reach a device through an SSH tunnel)")
     return "127.0.0.1" if "127.0.0.1" in addresses else "::1"
 
 
 class SessionLock:
-    """At most one probe session per debugger port on this machine. The lock file stays behind
-    on purpose: removing a file another process may already have open would split the lock."""
+    """At most one probe session per debugger port for this user. The lock file stays behind on
+    purpose: removing a file another process may already have open would split the lock."""
 
     def __init__(self, port: int, lock_dir: Optional[str] = None):
-        directory = lock_dir or os.environ.get("DECKPROBE_LOCK_DIR") or "/tmp"
-        self.path = os.path.join(directory, f"shprobe-{port}.lock")
+        directory = lock_dir or os.environ.get("DECKPROBE_LOCK_DIR") or tempfile.gettempdir()
+        self.path = os.path.join(directory, f"deckprobe-{port}.lock")
         self._fd: Optional[int] = None
 
     def __enter__(self) -> "SessionLock":
-        import fcntl  # POSIX only: the probe runs on macOS and SteamOS
+        import fcntl  # POSIX only: the probe runs on macOS, Linux and SteamOS
 
-        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        fd = _open_own(self.path)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -207,11 +232,29 @@ class SessionLock:
             self._fd = None
 
 
-def check_no_hub() -> None:
-    """A manual probe never runs beside the hub. Only sees this machine: through a tunnel the
-    operator checks the device with `pgrep -fl shelveshub`."""
-    name = os.environ.get("DECKPROBE_HUB_PROCESS") or HUB_PROCESS
-    if not shutil.which("pgrep"):
+def _open_own(path: str) -> int:
+    # A shared /tmp could hold a link or someone else's file under the same name.
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    except OSError as e:
+        raise Refused(f"cannot open the lock {path}: {e}") from None
+    info = os.fstat(fd)
+    if info.st_uid != os.getuid() or not stat.S_ISREG(info.st_mode):
+        os.close(fd)
+        raise Refused(f"the lock {path} belongs to someone else")
+    return fd
+
+
+def exclusive_process() -> str:
+    # DECKPROBE_HUB_PROCESS is the earlier name, read until the next minor version.
+    return os.environ.get("DECKPROBE_EXCLUSIVE_PROCESS") or os.environ.get("DECKPROBE_HUB_PROCESS") or ""
+
+
+def check_exclusive() -> None:
+    """Refuse while the process named by DECKPROBE_EXCLUSIVE_PROCESS runs on this machine; it only
+    sees this machine, so through a tunnel check the device yourself."""
+    name = exclusive_process()
+    if not name or not shutil.which("pgrep"):
         return
     found = subprocess.run(["pgrep", "-x", name], capture_output=True, text=True)
     if found.stdout.strip():
@@ -222,7 +265,7 @@ def target_key(targets: List[Dict[str, Any]]) -> List[tuple]:
     return sorted((t.get("id", ""), t.get("type", ""), t.get("title", ""), t.get("url", "")) for t in targets)
 
 
-def wait_until_settled(
+def settled_targets(
     list_targets: Callable[[], List[Dict[str, Any]]],
     settle: float = SETTLE_S,
     give_up: float = 60.0,

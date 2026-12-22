@@ -1,12 +1,2 @@
-"""
-Re-export shim — the canonical implementation lives in
-deckprobe/lib/cdp.py. Import from there for new code.
-"""
-from ...lib.cdp import (  # noqa: F401
-    Session,
-    open_session,
-    list_targets,
-    find_target,
-    load_env,
-    _normalize_host,
-)
+"""The CDP client under the name scenario files import it by."""
+from ...lib.cdp import Session, find_target, list_targets, open_session  # noqa: F401

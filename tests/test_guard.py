@@ -17,7 +17,13 @@ def read(**extra):
 
 
 def listing(**extra):
-    return {"objectId": "1.2.3", "ownProperties": True, "accessorPropertiesOnly": False, "generatePreview": False, **extra}
+    return {
+        "objectId": "1.2.3",
+        "ownProperties": True,
+        "accessorPropertiesOnly": False,
+        "generatePreview": False,
+        **extra,
+    }
 
 
 class AllowlistTest(unittest.TestCase):
@@ -32,7 +38,7 @@ class AllowlistTest(unittest.TestCase):
 
     def test_n0_read_shape(self):
         for params in (read(returnByValue=False), read(silent=False), read(awaitPromise=True),
-                       read(objectGroup="shProbe"), {k: v for k, v in read().items() if k != "timeout"},
+                       read(objectGroup="deckprobe"), {k: v for k, v in read().items() if k != "timeout"},
                        {k: v for k, v in read().items() if k != "silent"}):
             with self.subTest(params=params), self.assertRaises(Refused):
                 check_message("N0", "Runtime.evaluate", params)
@@ -54,10 +60,10 @@ class AllowlistTest(unittest.TestCase):
         check_message("N1", "Runtime.disable", {})
         check_message("N1", "Inspector.enable", {})
         check_message("N1", "Runtime.evaluate", read(awaitPromise=True))
-        check_message("N1", "Runtime.evaluate", read(returnByValue=False, objectGroup="shProbe"))
+        check_message("N1", "Runtime.evaluate", read(returnByValue=False, objectGroup="deckprobe"))
         check_message("N1", "Runtime.callFunctionOn", {
             "objectId": "1.2.3", "functionDeclaration": "function () {}", "returnByValue": True, "silent": True})
-        check_message("N1", "Runtime.releaseObjectGroup", {"objectGroup": "shProbe"})
+        check_message("N1", "Runtime.releaseObjectGroup", {"objectGroup": "deckprobe"})
 
     def test_n1_keeps_objects_only_in_its_group(self):
         for params in (read(returnByValue=False), read(returnByValue=False, objectGroup="other")):
@@ -76,11 +82,17 @@ class AllowlistTest(unittest.TestCase):
             check_message("N0", "Runtime.getProperties", listing())
 
     def test_property_listing_shape(self):
-        for params in (listing(ownProperties=False), listing(accessorPropertiesOnly=True), listing(generatePreview=True),
-                       listing(ownProperties=1), listing(generatePreview=None), listing(objectId=""),
-                       {k: v for k, v in listing().items() if k != "generatePreview"},
-                       {k: v for k, v in listing().items() if k != "accessorPropertiesOnly"},
-                       {k: v for k, v in listing().items() if k != "objectId"}):
+        for params in (
+            listing(ownProperties=False),
+            listing(accessorPropertiesOnly=True),
+            listing(generatePreview=True),
+            listing(ownProperties=1),
+            listing(generatePreview=None),
+            listing(objectId=""),
+            {k: v for k, v in listing().items() if k != "generatePreview"},
+            {k: v for k, v in listing().items() if k != "accessorPropertiesOnly"},
+            {k: v for k, v in listing().items() if k != "objectId"},
+        ):
             with self.subTest(params=params), self.assertRaises(Refused):
                 check_message("N1", "Runtime.getProperties", params)
         for param in ("nonIndexedPropertiesOnly", "objectGroup"):
@@ -97,11 +109,14 @@ class AllowlistTest(unittest.TestCase):
 
     def test_bindings_start_at_n2_with_the_scratch_prefix(self):
         with self.assertRaises(Refused):
-            check_message("N1", "Runtime.addBinding", {"name": "__shProbe_b"})
-        check_message("N2", "Runtime.addBinding", {"name": "__shProbe_b"})
-        check_message("N2", "Runtime.removeBinding", {"name": "__shProbe_b"})
+            check_message("N1", "Runtime.addBinding", {"name": "__deckprobe_b"})
+        check_message("N2", "Runtime.addBinding", {"name": "__deckprobe_b"})
+        check_message("N2", "Runtime.removeBinding", {"name": "__deckprobe_b"})
         with self.assertRaises(Refused):
             check_message("N2", "Runtime.addBinding", {"name": "steamBinding"})
+
+    def test_the_earlier_binding_prefix_still_works(self):
+        check_message("N2", "Runtime.addBinding", {"name": "__shProbe_b"})
 
     def test_n3_adds_nothing_to_n2(self):
         self.assertEqual(guard.ALLOWED["N3"], guard.ALLOWED["N2"])
@@ -198,7 +213,7 @@ class LockTest(unittest.TestCase):
 
     def test_lock_dir_from_the_environment(self):
         with mock.patch.dict(os.environ, {"DECKPROBE_LOCK_DIR": self.dir.name}):
-            self.assertEqual(SessionLock(8080).path, os.path.join(self.dir.name, "shprobe-8080.lock"))
+            self.assertEqual(SessionLock(8080).path, os.path.join(self.dir.name, "deckprobe-8080.lock"))
 
 
 class FakeClock:
@@ -219,7 +234,7 @@ def targets(*titles):
 
 
 class SettleTest(unittest.TestCase):
-    def test_waits_for_ten_quiet_seconds(self):
+    def test_takes_the_list_once_it_holds_for_ten_seconds(self):
         clock = FakeClock()
         listings = []
 
@@ -227,7 +242,7 @@ class SettleTest(unittest.TestCase):
             listings.append(clock.now)
             return targets("SharedJSContext") if clock.now < 3 else targets("SharedJSContext", "QuickAccess")
 
-        result = guard.wait_until_settled(list_targets, clock=clock, sleep=clock.sleep)
+        result = guard.settled_targets(list_targets, clock=clock, sleep=clock.sleep)
         self.assertEqual(len(result), 2)
         self.assertEqual(clock.now, 13)
         self.assertTrue(all(s >= 1.0 for s in clock.sleeps), "never lists more than once a second")
@@ -239,7 +254,7 @@ class SettleTest(unittest.TestCase):
             return targets(*["SharedJSContext"] * (1 + int(clock.now) % 2))
 
         with self.assertRaisesRegex(Refused, "did not stay unchanged"):
-            guard.wait_until_settled(list_targets, give_up=30, clock=clock, sleep=clock.sleep)
+            guard.settled_targets(list_targets, give_up=30, clock=clock, sleep=clock.sleep)
 
     def test_title_and_url_changes_count(self):
         base = targets("SharedJSContext")
@@ -255,20 +270,46 @@ class SettleTest(unittest.TestCase):
         self.assertEqual(guard.shared_context(targets("Other"), title="Other")["id"], "0")
 
 
-class HubTest(unittest.TestCase):
-    def test_refuses_while_the_hub_runs(self):
-        running = subprocess.CompletedProcess([], 0, stdout="4242\n", stderr="")
-        with mock.patch("shutil.which", return_value="/usr/bin/pgrep"), \
-                mock.patch("subprocess.run", return_value=running) as run, \
-                mock.patch.dict(os.environ, {"DECKPROBE_HUB_PROCESS": ""}):
-            with self.assertRaisesRegex(Refused, "4242"):
-                guard.check_no_hub()
-        self.assertEqual(run.call_args.args[0], ["pgrep", "-x", "shelveshub"])
+class LockFileTest(unittest.TestCase):
+    def test_a_link_in_place_of_the_lock_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = os.path.join(folder, "precious")
+            with open(target, "w") as f:
+                f.write("keep me")
+            os.symlink(target, os.path.join(folder, "deckprobe-9222.lock"))
+            with self.assertRaisesRegex(Refused, "cannot open the lock"):
+                with SessionLock(9222, folder):
+                    pass
+            with open(target) as f:
+                self.assertEqual(f.read(), "keep me")
 
-    def test_passes_when_it_does_not(self):
-        idle = subprocess.CompletedProcess([], 1, stdout="", stderr="")
-        with mock.patch("shutil.which", return_value="/usr/bin/pgrep"), mock.patch("subprocess.run", return_value=idle):
-            guard.check_no_hub()
+    def test_the_default_folder_is_the_users_temp(self):
+        with mock.patch.dict(os.environ, {"DECKPROBE_LOCK_DIR": ""}):
+            self.assertEqual(os.path.dirname(SessionLock(8080).path), tempfile.gettempdir())
+
+
+class ExclusiveProcessTest(unittest.TestCase):
+    def pgrep(self, stdout):
+        found = subprocess.CompletedProcess([], 0 if stdout else 1, stdout=stdout, stderr="")
+        return mock.patch("subprocess.run", return_value=found)
+
+    def test_refuses_while_the_named_process_runs(self):
+        with mock.patch("shutil.which", return_value="/usr/bin/pgrep"), self.pgrep("4242\n") as run, \
+                mock.patch.dict(os.environ, {"DECKPROBE_EXCLUSIVE_PROCESS": "editor"}):
+            with self.assertRaisesRegex(Refused, "4242"):
+                guard.check_exclusive()
+        self.assertEqual(run.call_args.args[0], ["pgrep", "-x", "editor"])
+
+    def test_no_name_means_no_check(self):
+        env = {"DECKPROBE_EXCLUSIVE_PROCESS": "", "DECKPROBE_HUB_PROCESS": ""}
+        with mock.patch.dict(os.environ, env), self.pgrep("4242\n") as run:
+            guard.check_exclusive()
+        run.assert_not_called()
+
+    def test_the_earlier_variable_still_works(self):
+        env = {"DECKPROBE_EXCLUSIVE_PROCESS": "", "DECKPROBE_HUB_PROCESS": "editor"}
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(guard.exclusive_process(), "editor")
 
 
 if __name__ == "__main__":

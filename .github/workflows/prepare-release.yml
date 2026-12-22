@@ -1,0 +1,28 @@
+name: Prepare release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, without the leading v (for example 0.1.0 or 0.2.0).
+        type: string
+        required: true
+      dry-run:
+        description: Only print the CHANGELOG section; change nothing and open no pull request.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    uses: open-gaming-tools/.github/.github/workflows/prepare-release.yml@main
+    with:
+      version: ${{ inputs.version }}
+      dry-run: ${{ inputs.dry-run }}
+      manifest: none

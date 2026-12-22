@@ -31,8 +31,8 @@ body:
       label: Steps to reproduce
       description: Exact CLI invocation + minimal probe / config to reproduce.
       placeholder: |
-        1. Drop this `deckprobe.config.json` at the parent repo root: …
-        2. Run `python3 deckprobe/cli.py diag run diag_layout`
+        1. With this `deckprobe.config.json` in the project: …
+        2. Run `deckprobe explore probe --mode smoke`
         3. Observed output: …
     validations:
       required: true

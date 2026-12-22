@@ -1,11 +1,6 @@
-# Node
-node_modules/
-dist/
-out/
 *.log
 .DS_Store
 
-# tmp files
 *.tmp
 *.temp
 *.bak
@@ -13,38 +8,26 @@ out/
 *.swo
 /temp/
 
-# pnpm
-.pnpm-store/
-
-# Python
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
 .pytest_cache/
+.ruff_cache/
 
-# VSCode
 .vscode/
 
-# Environment (secrets)
+# Settings: keys and passwords stay out of the repository.
 .env
 .env.*
 
-# Local probe / screenshot output
-screenshots/out/
-screenshots/runs/
-reports/local/
+# Captures and run output can hold account, friends and library data.
 /output/
-/perf-output/
+/runs/
+/captures/
 *.cdp.json
 *.perf.json
-
-# uitests --record: raw JPEG frames (lib/video.py's Recording.frames_dir)
-# and the encoded MP4s, wherever --out lands (repo-root tmp/ already covers
-# the default; this is a catch-all for a custom --out elsewhere).
-_frames/
 *.mp4
 
-# Hidden folders
 /.*/
 !.github/

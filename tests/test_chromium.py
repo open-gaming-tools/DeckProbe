@@ -13,8 +13,10 @@ import unittest
 import urllib.request
 from datetime import datetime
 
+from lib import run
 from lib.audit import RunFolder
-from lib.batch import GuardedSession
+from lib.cdp import open_session
+from lib.reads import GuardedSession
 from lib.guard import SessionLock
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -43,9 +45,20 @@ class ChromiumTest(unittest.TestCase):
         cls.port = free_port()
         # why: Linux CI runners refuse Chromium's sandbox, and the page under test is local
         cls.browser = subprocess.Popen(
-            [CHROMIUM, "--headless=new", "--no-sandbox", f"--remote-debugging-port={cls.port}",
-             f"--user-data-dir={os.path.join(cls.tmp, 'profile')}", "--no-first-run", "--no-default-browser-check", PAGE],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            [
+                CHROMIUM,
+                "--headless=new",
+                "--no-sandbox",
+                f"--remote-debugging-port={cls.port}",
+                f"--user-data-dir={os.path.join(cls.tmp, 'profile')}",
+                "--no-first-run",
+                "--no-default-browser-check",
+                PAGE,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
         deadline = time.monotonic() + 30
         while True:
             try:
@@ -57,9 +70,7 @@ class ChromiumTest(unittest.TestCase):
                 cls.tearDownClass()
                 raise RuntimeError("Chromium did not come up")
             time.sleep(0.5)
-        cls.env = dict(os.environ, DECK_CDP_HOST="127.0.0.1", DECK_CDP_PORT=str(cls.port), DECKPROBE_LOCK_DIR=cls.tmp,
-                       # why: a hub may run on the machine that runs the tests; this Chromium is not its client
-                       DECKPROBE_HUB_PROCESS="deckprobe-test-no-hub")
+        cls.env = dict(os.environ, DECK_CDP_HOST="127.0.0.1", DECK_CDP_PORT=str(cls.port), DECKPROBE_LOCK_DIR=cls.tmp)
 
     @classmethod
     def tearDownClass(cls):
@@ -81,15 +92,24 @@ class ChromiumTest(unittest.TestCase):
     def setUp(self):
         self.run_dir = tempfile.mkdtemp(dir=self.tmp)
 
-    def write(self, name, batch):
+    def write(self, name, reads_file):
         path = os.path.join(self.tmp, f"{name}.json")
         with open(path, "w") as f:
-            json.dump(batch, f)
+            json.dump(reads_file, f)
         return path
 
-    def probe(self, batch_path, *args, wait=True):
-        cmd = [sys.executable, "-I", os.path.join(HERE, "cli.py"), "probe", batch_path, "--run-dir", self.run_dir, *args]
-        if not wait:
+    def probe(self, reads_path, *args, background=False):
+        cmd = [
+            sys.executable,
+            "-I",
+            os.path.join(HERE, "cli.py"),
+            "probe",
+            reads_path,
+            "--run-dir",
+            self.run_dir,
+            *args,
+        ]
+        if background:
             return subprocess.Popen(cmd, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         return subprocess.run(cmd, env=self.env, capture_output=True, text=True, timeout=90)
 
@@ -99,15 +119,25 @@ class ChromiumTest(unittest.TestCase):
     def results(self):
         return lines(os.path.join(self.run_dir, "results.jsonl"))
 
-    def test_n0_batch_after_the_list_settles(self):
-        batch = self.write("n0", {"level": "N0", "reads": [
-            {"name": "title", "expression": "document.title"},
-            {"name": "busy", "expression": "(() => { const t = performance.now(); while (performance.now() - t < 80) {} return 1; })()"},
-            {"name": "long", "expression": "/*" + "x" * 600 + "*/ 2"},
-            {"name": "version", "http": "/json/version"},
-        ]})
+    def test_n0_reads_after_the_list_settles(self):
+        reads_file = self.write(
+            "n0",
+            {
+                "level": "N0",
+                "reads": [
+                    {"name": "title", "expression": "document.title"},
+                    {
+                        "name": "busy",
+                        "expression": "(() => { const t = performance.now(); "
+                        "while (performance.now() - t < 80) {} return 1; })()",
+                    },
+                    {"name": "long", "expression": "/*" + "x" * 600 + "*/ 2"},
+                    {"name": "version", "http": "/json/version"},
+                ],
+            },
+        )
         started = time.monotonic()
-        done = self.probe(batch)
+        done = self.probe(reads_file)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertGreaterEqual(time.monotonic() - started, 10, "waits for ten quiet seconds")
 
@@ -134,22 +164,25 @@ class ChromiumTest(unittest.TestCase):
             self.assertTrue(line["ts"].endswith("Z"))
             self.assertEqual(line["target"]["type"], "page")
             self.assertEqual(line["method"], "Runtime.evaluate")
-            self.assertEqual((line["params"]["returnByValue"], line["params"]["silent"], line["params"]["timeout"]), (True, True, 1000))
+            self.assertEqual(
+                (line["params"]["returnByValue"], line["params"]["silent"], line["params"]["timeout"]),
+                (True, True, 1000),
+            )
             self.assertEqual(line["outcome"], "ok")
             self.assertGreater(line["replyBytes"], 0)
             self.assertIn("durationMs", line)
         self.assertIn("…(+", sent[2]["params"]["expression"])
         self.assertEqual([a["method"] for a in audit if a["kind"] == "ws"], ["open", "close"])
 
-    def test_n1_batch_releases_its_object_group(self):
-        batch = self.write("n1", {"level": "N1", "reads": [
+    def test_n1_reads_release_its_object_group(self):
+        reads_file = self.write("n1", {"level": "N1", "reads": [
             {"name": "enable", "method": "Runtime.enable"},
             {"name": "later", "expression": "new Promise(r => setTimeout(() => r(7), 20))", "awaitPromise": True},
             {"name": "obj", "expression": "({ twice(x) { return x * 2; } })", "keep": True},
             {"name": "twice", "on": "obj", "function": "function (x) { return this.twice(x); }", "arguments": [21]},
             {"name": "disable", "method": "Runtime.disable"},
         ]})
-        done = self.probe(batch, "--level", "N1", "--boot-read")
+        done = self.probe(reads_file, "--level", "N1", "--boot-read")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         results = {r["read"]: r for r in self.results() if "read" in r}
         self.assertEqual((results["later"]["value"], results["twice"]["value"]), (7, 42))
@@ -158,28 +191,43 @@ class ChromiumTest(unittest.TestCase):
         methods = [a["method"] for a in self.audit() if a["kind"] != "http"]
         self.assertEqual(methods[-2:], ["Runtime.releaseObjectGroup", "close"])
 
-    def test_n1_walk_reaches_a_closure_and_keeps_no_function_text(self):
+    def test_n1_chain_reaches_a_closure_and_keeps_no_function_text(self):
         # The marker is joined inside the page, so only the function's own text holds it whole.
         closure = ("(() => { const table = { 1: { exports: {} }, 2: { exports: {} } }; "
-                   "const arrive = eval(\"(parent, record) => { /* walk\" + \"Marker */ return table[record]; }\"); "
+                   "const arrive = eval(\"(parent, record) => { /* chain\" + \"Marker */ return table[record]; }\"); "
                    "return arrive.bind(null, 0); })()")
-        batch = self.write("walk", {"level": "N1", "reads": [
-            {"name": "push", "expression": closure, "keep": True},
-            {"name": "fn", "properties": "push", "keep": {"own": "value"}},
-            {"name": "target", "properties": "fn", "keep": {"internal": "[[TargetFunction]]"}, "names": True},
-            {"name": "scopes", "properties": "target", "keep": {"internal": "[[Scopes]]"}, "names": True},
-            {"name": "list", "properties": "scopes", "names": True},
-            {"name": "closure", "properties": "scopes", "keep": {"scope": 0}},
-            {"name": "vars", "properties": "closure"},
-            {"name": "tables", "on": "push", "refs": ["scopes"], "function": (
-                "function (scopes) { let tables = 0; for (let i = 0; i < scopes.length; i++) { const s = scopes[i]; "
-                "if (s.object === globalThis) continue; "
-                "for (const k of Object.getOwnPropertyNames(s.object)) { const d = Object.getOwnPropertyDescriptor(s.object, k); "
-                "const v = d && d.value; if (v && typeof v === 'object' && Object.keys(v).length && "
-                "Object.keys(v).every((x) => v[x] && 'exports' in v[x])) tables++; } } "
-                "return { scopes: scopes.length, last: scopes[scopes.length - 1].object === globalThis, tables }; }")},
-        ]})
-        done = self.probe(batch, "--level", "N1", "--boot-read")
+        reads_file = self.write(
+            "chain",
+            {
+                "level": "N1",
+                "reads": [
+                    {"name": "push", "expression": closure, "keep": True},
+                    {"name": "fn", "properties": "push", "keep": {"own": "value"}},
+                    {"name": "target", "properties": "fn", "keep": {"internal": "[[TargetFunction]]"}, "names": True},
+                    {"name": "scopes", "properties": "target", "keep": {"internal": "[[Scopes]]"}, "names": True},
+                    {"name": "list", "properties": "scopes", "names": True},
+                    {"name": "closure", "properties": "scopes", "keep": {"scope": 0}},
+                    {"name": "vars", "properties": "closure"},
+                    {
+                        "name": "tables",
+                        "on": "push",
+                        "refs": ["scopes"],
+                        "function": (
+                            "function (scopes) { let tables = 0; "
+                            "for (let i = 0; i < scopes.length; i++) { const s = scopes[i]; "
+                            "if (s.object === globalThis) continue; "
+                            "for (const k of Object.getOwnPropertyNames(s.object)) { "
+                            "const d = Object.getOwnPropertyDescriptor(s.object, k); "
+                            "const v = d && d.value; if (v && typeof v === 'object' && Object.keys(v).length && "
+                            "Object.keys(v).every((x) => v[x] && 'exports' in v[x])) tables++; } } "
+                            "return { scopes: scopes.length, "
+                            "last: scopes[scopes.length - 1].object === globalThis, tables }; }"
+                        ),
+                    },
+                ],
+            },
+        )
+        done = self.probe(reads_file, "--level", "N1", "--boot-read")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         values = {r["read"]: r["value"] for r in self.results() if "read" in r}
         self.assertRegex(values["target"]["internal"]["names"]["[[TargetFunction]]"], r"^function:\d+$")
@@ -190,20 +238,26 @@ class ChromiumTest(unittest.TestCase):
         self.assertEqual((values["tables"]["last"], values["tables"]["tables"]), (True, 1))
         for name in ("results.jsonl", "audit.jsonl"):
             with open(os.path.join(self.run_dir, name)) as f:
-                self.assertNotIn("walkMarker", f.read())
-        self.assertNotIn("walkMarker", done.stdout)
+                self.assertNotIn("chainMarker", f.read())
+        self.assertNotIn("chainMarker", done.stdout)
         methods = [a["method"] for a in self.audit() if a["kind"] == "cdp"]
         self.assertEqual(methods.count("Runtime.getProperties"), 6)
         self.assertEqual(methods[-1], "Runtime.releaseObjectGroup")
 
     def test_forbidden_methods_are_refused_unsent(self):
-        for method, params in (("Page.navigate", {"url": "about:blank"}), ("Page.reload", {}), ("Target.closeTarget", {"targetId": "x"}),
-                               ("Input.dispatchKeyEvent", {"type": "keyDown"}), ("Debugger.pause", {}), ("Browser.close", {})):
+        for method, params in (
+            ("Page.navigate", {"url": "about:blank"}),
+            ("Page.reload", {}),
+            ("Target.closeTarget", {"targetId": "x"}),
+            ("Input.dispatchKeyEvent", {"type": "keyDown"}),
+            ("Debugger.pause", {}),
+            ("Browser.close", {}),
+        ):
             with self.subTest(method=method):
-                batch = self.write("bad", {"level": "N3", "reads": [
+                reads_file = self.write("bad", {"level": "N3", "reads": [
                     {"name": "title", "expression": "document.title"},
                     {"name": "bad", "method": method, "params": params}]})
-                done = self.probe(batch, "--level", "N3", "--boot-read")
+                done = self.probe(reads_file, "--level", "N3", "--boot-read")
                 self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
                 self.assertIn("never allowed", done.stdout)
                 self.assertEqual(self.audit(), [], "nothing at all was sent")
@@ -212,17 +266,17 @@ class ChromiumTest(unittest.TestCase):
         self.assertEqual(page[0]["url"], PAGE)
 
     def test_a_second_session_is_refused(self):
-        batch = self.write("slow", {"level": "N0", "reads": [
+        reads_file = self.write("slow", {"level": "N0", "reads": [
             {"name": "title", "expression": "document.title"},
-            {"name": "later", "expression": "document.title", "pauseMs": 4000}]})
-        first = self.probe(batch, "--boot-read", wait=False)
+            {"name": "later", "expression": "document.title", "delayMs": 4000}]})
+        first = self.probe(reads_file, "--boot-read", background=True)
         try:
             deadline = time.monotonic() + 15
             while not any(a["method"] == "open" for a in self.audit()):
                 self.assertLess(time.monotonic(), deadline, "the first session never opened")
                 time.sleep(0.1)
             other_dir, self.run_dir = self.run_dir, tempfile.mkdtemp(dir=self.tmp)
-            second = self.probe(batch, "--boot-read")
+            second = self.probe(reads_file, "--boot-read")
             self.assertEqual(second.returncode, 2, second.stdout)
             self.assertIn("another probe session", second.stdout)
             self.assertEqual(self.audit(), [])
@@ -244,11 +298,11 @@ class ChromiumTest(unittest.TestCase):
             finally:
                 session.close()
 
-    def test_a_timeout_ends_the_batch(self):
-        batch = self.write("spin", {"level": "N0", "reads": [
+    def test_a_timeout_ends_the_run(self):
+        reads_file = self.write("spin", {"level": "N0", "reads": [
             {"name": "spin", "expression": "(() => { while (true) {} })()"},
             {"name": "after", "expression": "document.title"}]})
-        done = self.probe(batch, "--boot-read")
+        done = self.probe(reads_file, "--boot-read")
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         sent = [a for a in self.audit() if a["kind"] == "cdp"]
         self.assertEqual(len(sent), 1, "the read after the timeout is never sent")
@@ -258,14 +312,62 @@ class ChromiumTest(unittest.TestCase):
         self.assertEqual(self.results()[-1]["end"], "timeout")
         self.assertIn("Browser", self.http("/json/version"))
 
-    def test_an_oversized_result_ends_the_batch(self):
-        batch = self.write("big", {"reads": [
+    def test_an_oversized_result_ends_the_run(self):
+        reads_file = self.write("big", {"reads": [
             {"name": "big", "expression": "'x'.repeat(70000)"},
             {"name": "after", "expression": "document.title"}]})
-        done = self.probe(batch, "--boot-read")
+        done = self.probe(reads_file, "--boot-read")
         self.assertEqual(done.returncode, 1)
         sent = [a for a in self.audit() if a["kind"] == "cdp"]
         self.assertEqual([(a["read"], a["outcome"]) for a in sent], [("big", "too-large")])
+
+
+    def snippet(self, name, args, page_script=""):
+        session = open_session("127.0.0.1", self.port, "SharedJSContext")
+        try:
+            if page_script:
+                run.evaluate(session, page_script)
+            return run.evaluate(session, run.wrap(run.find(name).read_text(encoding="utf-8"), args))
+        finally:
+            run.evaluate(session, "document.body.replaceChildren(), delete globalThis.SteamUIStore")
+            session.close()
+
+    def test_every_bundled_snippet_compiles(self):
+        session = open_session("127.0.0.1", self.port, "SharedJSContext")
+        session.call("Runtime.enable")
+        try:
+            for name in run.available():
+                with self.subTest(name=name):
+                    source = run.wrap(run.find(name).read_text(encoding="utf-8"), {})
+                    reply = session.call("Runtime.compileScript",
+                                         {"expression": source, "sourceURL": name, "persistScript": False})
+                    self.assertNotIn("exceptionDetails", reply.get("result", {}))
+        finally:
+            session.call("Runtime.disable")
+            session.close()
+
+    def test_react_finds_the_record_that_points_back_to_the_element(self):
+        page = """(() => {
+          const el = document.body.appendChild(document.createElement("div"));
+          el.className = "row";
+          function Panel() {}
+          el.someKey = { type: "div", key: null, memoizedProps: { a: 1 } };
+          el.otherKey = { stateNode: el, type: "div", key: "k", memoizedProps: { b: 1, a: 2 },
+                          return: { type: Panel, key: null, memoizedProps: null, return: null } };
+        })()"""
+        found = self.snippet("explore/react", {"selector": ".row"}, page)
+        self.assertEqual([(c["name"], c["kind"], c["props"]) for c in found["chain"]],
+                         [("div", "element", ["a", "b"]), ("Panel", "component", [])])
+
+    def test_smoke_checks_the_order_only_when_asked(self):
+        page = """(() => {
+          globalThis.SteamUIStore = { WindowStore: { GamepadUIMainWindowInstance: { BrowserWindow: window } } };
+          document.body.innerHTML = '<div class="v"><div class="b"></div>'
+            + '<div id="m"><div class="r"><div class="c"></div></div></div></div>';
+        })()"""
+        args = {"mount": "m", "viewport": ".v", "row": ".r", "card": ".c", "focus": "f", "before": ""}
+        self.assertEqual(self.snippet("probe/smoke", args, page)["failures"], [])
+        self.assertEqual(self.snippet("probe/smoke", {**args, "before": ".b"}, page)["failures"], ["mount-not-before"])
 
 
 if __name__ == "__main__":

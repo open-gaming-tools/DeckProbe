@@ -1,14 +1,10 @@
-"""Scenario registry: every video scenario decorates a function with
-`@register('name')` and `ALL_SCENARIOS` collects them. The runner explicitly
-imports every scenario module so the decorators run. Mirrors
-deckprobe.screenshots.lib.registry — same shape, so a scenario author
-already familiar with screenshot scenarios needs nothing new here."""
+"""Scenario registry for videos, the same shape as the screenshot one."""
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Callable, Dict, List, Tuple
 
-from deckprobe.screenshots.lib.cdp import Session
+from ...screenshots.lib.cdp import Session
 
 ScenarioFn = Callable[[Session, str, int, Path], Dict[str, Path]]
 
