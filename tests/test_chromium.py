@@ -322,15 +322,31 @@ class ChromiumTest(unittest.TestCase):
         self.assertEqual([(a["read"], a["outcome"]) for a in sent], [("big", "too-large")])
 
 
-    def snippet(self, name, args, page_script=""):
+    def snippet(self, name, args, page_script="", keep=False):
+        """Runs a bundled snippet after `page_script`; the page is cleared after unless `keep`."""
         session = open_session("127.0.0.1", self.port, "SharedJSContext")
         try:
             if page_script:
                 run.evaluate(session, page_script)
             return run.evaluate(session, run.wrap(run.find(name).read_text(encoding="utf-8"), args))
         finally:
-            run.evaluate(session, "document.body.replaceChildren(), delete globalThis.SteamUIStore")
+            if not keep:
+                self.clear(session)
             session.close()
+
+    def snippet_value(self, expression):
+        """Reads a value after the clicks a snippet put off have run, and clears the page."""
+        session = open_session("127.0.0.1", self.port, "SharedJSContext")
+        try:
+            return run.evaluate(session, f"new Promise((r) => setTimeout(() => r({expression}), 50))")
+        finally:
+            self.clear(session)
+            session.close()
+
+    @staticmethod
+    def clear(session):
+        run.evaluate(session, "document.body.replaceChildren(), delete globalThis.SteamUIStore,"
+                              " delete globalThis.clicked, delete globalThis.HostGlobal")
 
     def test_every_bundled_snippet_compiles(self):
         session = open_session("127.0.0.1", self.port, "SharedJSContext")
@@ -368,6 +384,52 @@ class ChromiumTest(unittest.TestCase):
         args = {"mount": "m", "viewport": ".v", "row": ".r", "card": ".c", "focus": "f", "before": ""}
         self.assertEqual(self.snippet("probe/smoke", args, page)["failures"], [])
         self.assertEqual(self.snippet("probe/smoke", {**args, "before": ".b"}, page)["failures"], ["mount-not-before"])
+
+    def test_click_text_takes_the_innermost_match_and_leaves_an_open_section(self):
+        page = """(() => {
+          document.body.innerHTML = '<div role=button id=a><span>Save</span></div>'
+            + '<div id=box><button aria-expanded=true>Save</button></div>';
+          globalThis.clicked = [];
+          for (const b of document.querySelectorAll('[role=button], button'))
+            b.addEventListener('click', () => clicked.push(b.id || 'open'));
+        })()"""
+        self.assertTrue(self.snippet("actions/click-text", {"texts": ["Save"]}, page, keep=True))
+        self.assertTrue(self.snippet("actions/click-text", {"texts": ["Save"], "within": "#box"}, keep=True))
+        self.assertFalse(self.snippet("actions/click-text", {"texts": ["Gone"]}, keep=True))
+        self.assertEqual(self.snippet_value("clicked"), ["a"])
+
+    def test_pick_matches_a_label_in_any_case_inside_the_last_dialog(self):
+        page = """(() => {
+          document.body.innerHTML = '<div class=d><button>Apply</button></div><div class=d><b role=tab>APPLY</b></div>';
+        })()"""
+        last_dialog = {"labels": ["apply"], "within": ".d"}
+        self.assertTrue(self.snippet("actions/pick", last_dialog, page))
+        self.assertFalse(self.snippet("actions/pick", {**last_dialog, "selector": "button"}, page))
+
+    def test_strip_tab_by_place_or_by_what_it_holds(self):
+        page = """(() => {
+          document.body.innerHTML = '<i role=tab id=t0></i><i role=tab id=t1><svg class=mine></svg></i>'
+            + '<i role=tab id=t2></i>';
+          globalThis.clicked = [];
+          for (const t of document.querySelectorAll('[role=tab]'))
+            t.addEventListener('click', () => clicked.push(t.id));
+        })()"""
+        self.assertEqual(self.snippet("actions/strip-tab", {"index": -1}, page, keep=True), 3)
+        self.assertEqual(self.snippet("actions/strip-tab", {"holding": ".mine"}, keep=True), 3)
+        self.assertEqual(self.snippet("actions/strip-tab", {"holding": ".none"}, keep=True), 0)
+        self.assertEqual(self.snippet_value("clicked"), ["t2", "t1"])
+
+    def test_shown_needs_a_box(self):
+        page = "document.body.innerHTML = '<p class=x>a</p><p class=x hidden>b</p>'"
+        self.assertFalse(self.snippet("actions/shown", {"selector": ".x"}, page))
+        self.assertTrue(self.snippet("actions/shown", {"selector": "p:first-child"}, page))
+
+    def test_the_host_mark(self):
+        page = "globalThis.HostGlobal = 1"
+        found = self.snippet("device/host-mark", {"global": "HostGlobal", "resource": "http://127.0.0.1:1/"}, page)
+        self.assertEqual((found["global"], found["latestFetch"]), (True, -1))
+        self.assertGreater(found["origin"], 0)
+        self.assertFalse(self.snippet("device/host-mark", {"global": "", "resource": ""})["global"])
 
 
 if __name__ == "__main__":

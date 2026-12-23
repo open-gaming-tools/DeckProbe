@@ -1,6 +1,9 @@
 """Run a project's UI test suites against a live client.
 
     python3 -m deckprobe.uitests.run --suites-dir DIR [--only suite,suite.test] [--out DIR] [--record bp|qam]
+                                     [--tunnel]
+
+Suites can use the shared actions in `deckprobe.uitests.lib.actions`.
 """
 from __future__ import annotations
 
@@ -10,7 +13,7 @@ import os
 import sys
 from pathlib import Path
 
-from ..lib import config
+from ..lib import config, device
 from .lib.runner import SUITES, run
 
 
@@ -46,6 +49,8 @@ def parser() -> argparse.ArgumentParser:
         "--record", choices=["bp", "qam"], help="record every test of this target to <out>/<suite>.<test>.mp4"
     )
     p.add_argument("--video-fps", type=int, default=10, help="frame rate of --record (default 10)")
+    p.add_argument("--tunnel", action="store_true",
+                   help="open the SSH tunnel to the device for the run when it is closed, and close it after")
     p.add_argument("--locale", default="en-US",
                    help="locale passed to DECKPROBE_LOCALE_HOOK before the tests; '' leaves the language alone")
     return p
@@ -71,7 +76,8 @@ def main(argv=None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     print(f"{host}:{port} -> {out}")
     only = [s.strip() for s in args.only.split(",") if s.strip()] or None
-    results = run(host, port, out, only=only, record=args.record, video_fps=args.video_fps, locale=args.locale)
+    with device.maybe_tunnel(args.tunnel, port):
+        results = run(host, port, out, only=only, record=args.record, video_fps=args.video_fps, locale=args.locale)
     failed = sum(1 for r in results if r.status == "fail")
     print(f"\n{sum(1 for r in results if r.status == 'pass')} passed, {failed} failed (out of {len(results)})")
     return 1 if failed else 0

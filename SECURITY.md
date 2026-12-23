@@ -46,8 +46,17 @@ These change the client or the device; everything else DeckProbe does is a read.
 - `device restore` deletes the `__deckprobe_*` globals; with `--remove-flag`, after a
   confirmation, it deletes the file that turns the debugger port on.
 - `tools/session_through_suspend.py` suspends the device and wakes it with the RTC alarm.
+- `device ssh` runs the command it is given, as root with `--sudo`.
+- `device restart-client` restarts the client and deletes the client's shared memory segments in
+  `/dev/shm` that no process maps.
+- `device plugin install` and `restore`, as root, stop and start the plugin host's service and
+  replace a plugin folder; the folder an install replaced is kept in
+  `~/.cache/deckprobe/kept/<folder>` until `restore` puts it back. The ZIP passes through
+  `/tmp/deckprobe-plugin`, removed afterwards.
+- `capture composite` sets and removes gamescope's screenshot request on the X root window; the
+  image passes through a folder in `/tmp`, removed once it is copied.
 
-On the device itself DeckProbe writes files only when it runs there: the guarded probe's run
+On the device itself DeckProbe also writes files when it runs there: the guarded probe's run
 folder and its lock file, and the folder `session_through_suspend.py` is given.
 
 ## Sensitive data
@@ -68,5 +77,5 @@ folder and its lock file, and the folder `session_through_suspend.py` is given.
 
 ## Dependencies
 
-DeckProbe uses only Python's standard library; `ffmpeg` is called for recordings and `ssh` for
-devices.
+DeckProbe uses only Python's standard library; `ffmpeg` is called for recordings, and `ssh` and
+`scp` for devices.

@@ -24,6 +24,15 @@ CONFIG_ENV_MAP = {
     "uitests_dir": "DECKPROBE_UITESTS_DIR",
     "snippet_dirs": "DECKPROBE_SNIPPET_DIRS",
     "perf_bench_config": "DECKPROBE_PERF_BENCH_CONFIG",
+    "texts_dirs": "DECKPROBE_TEXTS_DIRS",
+}
+# Values that are not paths on this machine, taken as they are.
+CONFIG_VALUE_MAP = {
+    "plugins_dir": "DECKPROBE_PLUGINS_DIR",
+    "plugin_service": "DECKPROBE_PLUGIN_SERVICE",
+    "plugin_root_owned": "DECKPROBE_PLUGIN_ROOT_OWNED",
+    "plugin_host_global": "DECKPROBE_PLUGIN_HOST_GLOBAL",
+    "plugin_host_resource": "DECKPROBE_PLUGIN_HOST_RESOURCE",
 }
 
 # Kept out of os.environ so no child process ever inherits it.
@@ -77,9 +86,18 @@ def load_config_file(path: Optional[Path] = None) -> None:
     selectors = {k: v for k, v in (config.get("selectors") or {}).items() if v is not None}
     for key, value in selectors.items():
         os.environ.setdefault(f"DECKPROBE_{key}", str(value))
-    for key, name in CONFIG_ENV_MAP.items():
+    _export(config, CONFIG_ENV_MAP, lambda value: _paths(value, path.parent))
+    _export(config, CONFIG_VALUE_MAP, _value)
+
+
+def _export(config: dict, names: Dict[str, str], convert) -> None:
+    for key, name in names.items():
         if key in config:
-            os.environ.setdefault(name, _paths(config[key], path.parent))
+            os.environ.setdefault(name, convert(config[key]))
+
+
+def _value(value: object) -> str:
+    return ",".join(map(str, value)) if isinstance(value, list) else str(value)
 
 
 def bootstrap() -> None:

@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://example.invalid/deckprobe.config.schema.json",
   "title": "DeckProbe project config",
-  "description": "deckprobe.config.json, found going up from the DeckProbe checkout. Every entry becomes a DECKPROBE_* environment variable when DeckProbe starts; a variable already set wins. Relative paths are taken from the file's folder.",
+  "description": "deckprobe.config.json, found going up from the DeckProbe checkout. Every entry becomes a DECKPROBE_* environment variable when DeckProbe starts; a variable already set wins. Relative paths on this machine are taken from the file's folder; paths on the device are taken as they are.",
   "type": "object",
   "additionalProperties": true,
   "properties": {
@@ -43,6 +43,18 @@
     "screenshots_dir": { "type": "string", "description": "Output folder for screenshots; ~/.cache/deckprobe/screenshots when unset. Becomes DECKPROBE_SCREENSHOTS_DIR." },
     "videos_scenarios_dir": { "type": "string", "description": "Default --scenarios-dir of `deckprobe capture video`. Becomes DECKPROBE_VIDEOS_SCENARIOS_DIR." },
     "videos_dir": { "type": "string", "description": "Output folder for recordings; ~/.cache/deckprobe/videos when unset. Becomes DECKPROBE_VIDEOS_DIR." },
-    "perf_bench_config": { "type": "string", "description": "Default --config of `deckprobe measure perf`. Becomes DECKPROBE_PERF_BENCH_CONFIG." }
+    "perf_bench_config": { "type": "string", "description": "Default --config of `deckprobe measure perf`. Becomes DECKPROBE_PERF_BENCH_CONFIG." },
+    "texts_dirs": {
+      "description": "Folders of the project's message catalogs (one JSON file per language, a flat object of key and text) the UI suite actions read labels from. Becomes DECKPROBE_TEXTS_DIRS.",
+      "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
+    },
+    "plugins_dir": { "type": "string", "description": "The folder on the device the plugin host loads plugins from, taken as it is. Becomes DECKPROBE_PLUGINS_DIR." },
+    "plugin_service": { "type": "string", "description": "The plugin host's system service on the device. Becomes DECKPROBE_PLUGIN_SERVICE." },
+    "plugin_root_owned": {
+      "description": "Paths in a plugin folder that root owns after an install, `.` for the folder itself. Becomes DECKPROBE_PLUGIN_ROOT_OWNED.",
+      "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
+    },
+    "plugin_host_global": { "type": "string", "description": "A global the plugin host sets in the SharedJSContext once it has loaded. Becomes DECKPROBE_PLUGIN_HOST_GLOBAL." },
+    "plugin_host_resource": { "type": "string", "description": "The start of the address the plugin host serves its files from. Becomes DECKPROBE_PLUGIN_HOST_RESOURCE." }
   }
 }

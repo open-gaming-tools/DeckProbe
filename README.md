@@ -37,7 +37,9 @@ code in it. So:
 Captures, recordings and saved outputs can hold account, friends and library data. They go to
 `~/.cache/deckprobe/<kind>` unless you name a folder. Keep them out of a repository. Nothing is
 masked unless you ask: `--mask SELECTOR` (or `DECKPROBE_MASK_SELECTORS`) blacks out what a capture
-should not show.
+should not show. Two named sets go there too: `@account` covers the client's avatars and account
+and friend names, plus anything a suite marks with `data-deckprobe-mask`, and `@layout` hides every
+text, image and video, leaving only the layout.
 
 ## Requirements
 
@@ -68,8 +70,8 @@ Against the client on the same machine, skip the tunnel: the default is `127.0.0
 
 | Group | Commands |
 |---|---|
-| `device` | `targets`, `tunnel open\|close\|status`, `lock [COMMAND...]`, `limits` (fails when `/dev/shm` or `/tmp` on the device is 50 % full or more), `restore [--remove-flag]` |
-| `capture` | `screenshot` (a project's scenarios), `video` (a project's scenarios), `shot TARGET OUT.png` |
+| `device` | `targets`, `tunnel open\|close\|status`, `lock [COMMAND...]`, `ssh [--sudo] COMMAND`, `state`, `restart-client`, `plugin install ZIP\|restore FOLDER`, `limits` (fails when `/dev/shm` or `/tmp` on the device is 50 % full or more), `restore [--remove-flag]` |
+| `capture` | `screenshot` (a project's scenarios), `video` (a project's scenarios), `shot TARGET OUT.png`, `composite OUT.png` |
 | `measure` | `perf` (mount time, longest frame gap and heap, from a perf config) |
 | `test` | `ui` (a project's UI suites), `click TARGET TEXT`, `keys deck\|mac KEY...` |
 | `explore` | `probe`, `diag list\|run`, `members`, `store`, `react`, `classes`, `elements`, `event`, `compare`, `scopes`, `console` |
@@ -91,6 +93,44 @@ SharedJSContext, `mainmenu`), by target id or by a piece of the title.
   it got.
 
 Everything prints readable JSON.
+
+### The device
+
+These run over SSH on `DECK_USER@DECK_HOST` (or `--ssh USER@HOST`).
+
+- `device ssh COMMAND` runs a shell command there; `--stdin` passes this machine's standard input
+  on (`device ssh --stdin 'bash -s' < script.sh`), and `--sudo` runs it as root, with
+  `DECK_SUDO_PASS` on sudo's standard input and nowhere else. The host name is left out of the
+  errors.
+- `device state` reads, without writing anything: the system build, the client's channel and
+  manifest versions, the web helper builds, whether a game runs, how full `/dev/shm`, `/tmp` and
+  `/home` are, and on request a plugin host's service (`--service`), its plugin folder
+  (`--plugins-dir`, with `--plugin FOLDER` for a version and one SHA-256 over the plugin's files),
+  processes by name (`--process`) and path counts (`--count GLOB`).
+- `device restart-client` restarts the client's user unit and returns once its debugger targets
+  have settled, with one SharedJSContext, then removes the client's shared memory segments in
+  `/dev/shm` that no process maps any more; a restart leaves the old ones behind. Exit code 0 when
+  the client settled within 150 s. Leave a minute between two restarts.
+- `device plugin install ZIP` installs a plugin whose host runs as a system service: it stops the
+  service, puts the ZIP's one top folder in the plugin folder, owned by the SSH user except the
+  paths `--root-owned` names, starts the service and reports whether the host has loaded again in
+  the SharedJSContext within `--timeout-s` (a new context, or `--host-global` appearing, or a fetch
+  from `--host-resource` after the restart). The first install keeps the folder it replaced on the
+  device, and `device plugin restore FOLDER` puts that one back the same way, so any number of
+  installs ends as the device was. A running game stops both. The check reads through the
+  debugger: `--tunnel` opens the tunnel for it when it is closed.
+- `capture composite OUT.png` saves the whole screen as gamescope composes it, every window
+  included, through its screenshot request. `--mask` applies to the targets `--mask-target` names
+  (Big Picture and Quick Access by default) while the frame is taken, and the file on the device
+  is deleted once it is here.
+
+```bash
+deckprobe device state --service my-host.service --plugins-dir '~/my-host/plugins' --plugin my-plugin
+deckprobe device plugin install dist/my-plugin.zip --service my-host.service \
+  --plugins-dir /home/deck/my-host/plugins --root-owned .,plugin.json --tunnel
+deckprobe device plugin restore my-plugin --service my-host.service --plugins-dir /home/deck/my-host/plugins
+deckprobe capture composite ~/captures/screen.png --mask @account
+```
 
 ### Snippets
 
@@ -169,7 +209,10 @@ nearest `.env` going up from the checkout (or the file `DECKPROBE_ENV_FILE` name
 | `DECK_SUDO_PASS` | for `test keys deck --sudo` only |
 | `DECKPROBE_ALLOW_LAN=1` | the same as `--allow-lan` |
 | `DECKPROBE_<KIND>_DIR` | output folders: `SCREENSHOTS`, `VIDEOS`, `UITESTS` |
-| `DECKPROBE_MASK_SELECTORS` | comma-separated selectors blacked out in captures |
+| `DECKPROBE_MASK_SELECTORS` | comma-separated selectors blacked out in captures, `@account` and `@layout` included |
+| `DECKPROBE_TEXTS_DIRS` | a project's message catalogs, for the suite actions (`os.pathsep`-separated) |
+| `DECKPROBE_PLUGINS_DIR`, `DECKPROBE_PLUGIN_SERVICE` | the plugin host on the device: its plugin folder and system service |
+| `DECKPROBE_PLUGIN_ROOT_OWNED`, `DECKPROBE_PLUGIN_HOST_GLOBAL`, `DECKPROBE_PLUGIN_HOST_RESOURCE` | what `device plugin` gives root, and how it knows the host has loaded |
 | `DECKPROBE_SNIPPET_DIRS`, `DECKPROBE_DIAG_DIRS` | a project's snippet and diagnostic folders (`os.pathsep`-separated) |
 | `DECKPROBE_EXCLUSIVE_PROCESS` | a process that must not run during the guarded probe |
 | `DECKPROBE_LOCK_DIR` | where the session lock goes |
@@ -192,11 +235,15 @@ relative paths are taken from the file's folder. Its schema is
   "uitests_suites_dir": "tools/deckprobe/suites",
   "screenshots_scenarios_dir": "tools/deckprobe/screenshots",
   "screenshots_dir": "../captures",
-  "perf_bench_config": "tools/deckprobe/perf.json"
+  "perf_bench_config": "tools/deckprobe/perf.json",
+  "texts_dirs": ["src/i18n"],
+  "plugins_dir": "/home/deck/my-host/plugins",
+  "plugin_service": "my-host.service"
 }
 ```
 
-Each selector becomes `DECKPROBE_<KEY>`; the defaults in `lib/selectors.py` are placeholders.
+Each selector becomes `DECKPROBE_<KEY>`; the defaults in `lib/selectors.py` are placeholders. Paths
+on the device (`plugins_dir`) are taken as they are.
 
 ## Scenarios and suites
 
@@ -227,6 +274,29 @@ def shows_the_mount(ctx):
 Scenario and suite files import DeckProbe as `deckprobe`: run `deckprobe capture screenshot` and
 `deckprobe test ui`, which register the checkout under that name, or put a folder named
 `deckprobe` that links to the checkout on `PYTHONPATH` and run `python3 -m deckprobe.uitests.run`.
+`deckprobe test ui --tunnel` opens the tunnel for the run when it is closed and closes it after.
+
+Suites share the actions in `deckprobe.uitests.lib.actions`: a label in any of the plugin's languages
+(`labels`, `assert_label`, `choose`, from the catalogs in `DECKPROBE_TEXTS_DIRS`), clicks by text
+(`click_text`), the Quick Access menu and its session (`quick_access`), the client's own tabs
+(`client_tab`), a plugin's panel through its own tab or through a host's plugin list in the
+strip's last tab (`plugin_panel`), dialogs closed with Escape (`close_dialogs`), the controller's
+glyphs back in the footer (`gamepad_glyphs`) and the toast window's own capture (`toast_shot`).
+
+```python
+from deckprobe.lib import mask
+from deckprobe.uitests.lib import actions
+from deckprobe.uitests.lib.runner import suite
+
+panel = suite("panel")
+
+@panel.test("opens and saves")
+def opens_and_saves(ctx):
+    actions.plugin_panel(ctx, "My Plugin", "#my-plugin-qam")
+    actions.choose(ctx, "settings.save", where="qam")
+    with mask.also("@account"):
+        ctx.screenshot_qam("panel.png")
+```
 
 ## Earlier names
 

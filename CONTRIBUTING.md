@@ -14,10 +14,11 @@ commands, snippets, fixes and tests.
 ```
 deckprobe            # the command; cli.py builds its parser
 commands/            # one module per group: device, capture, measure, test, explore
-lib/                 # the CDP client, settings, the guarded probe, snippets, captures
+lib/                 # the CDP client, settings, the guarded probe, snippets, captures, SSH
+lib/remote/          # scripts that run on the device from standard input
 snippets/            # the bundled snippets, for `deckprobe run` and the commands
 screenshots/ videos/ # scenario runners and their capture helpers
-uitests/             # the UI suite runner
+uitests/             # the UI suite runner and the actions suites share
 tools/               # key presses and a session kept through a suspend
 tests/               # offline tests, plus one against a headless Chromium
 docs/config.schema.json

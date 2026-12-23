@@ -37,6 +37,24 @@ class EarlierNamesTest(unittest.TestCase):
 class CommandsTest(unittest.TestCase):
     def test_each_group_has_its_commands(self):
         self.assertEqual(parse("device", "tunnel", "open").action, "open")
+        self.assertEqual(parse("device", "plugin", "install", "p.zip").source, "p.zip")
+        self.assertEqual(parse("device", "state", "--plugin", "a", "--plugin", "b").plugin, ["a", "b"])
+        self.assertEqual(parse("capture", "composite", "s.png", "--mask", "@account").mask, ["@account"])
+        self.assertEqual(parse("device", "ssh", "--sudo", "systemctl", "is-active", "x").command,
+                         ["systemctl", "is-active", "x"])
+
+    def test_ui_suites_can_ask_for_the_tunnel(self):
+        from deckprobe.uitests import run
+
+        self.assertTrue(run.parser().parse_args(["--tunnel"]).tunnel)
+        self.assertFalse(run.parser().parse_args([]).tunnel)
+
+    def test_state_passes_only_what_was_given(self):
+        from deckprobe.commands import device
+
+        args = parse("device", "state", "--plugin", "a", "--count", "/tmp/x*")
+        args.plugins_dir, args.service = "/p", ""
+        self.assertEqual(device.state_args(args), ["--plugins-dir", "/p", "--plugin", "a", "--count", "/tmp/x*"])
         self.assertEqual(parse("explore", "members").path, "SteamClient")
         self.assertEqual(parse("run", "probe/smoke", "--arg", "a=1").arg, ["a=1"])
         self.assertEqual(parse("measure", "perf", "--runs", "5").runs, 5)
@@ -48,7 +66,7 @@ class CommandsTest(unittest.TestCase):
             self.assertEqual(os.environ.get("DECKPROBE_ALLOW_LAN"), "1")
 
     def test_the_tunnel_command(self):
-        from deckprobe.commands import device
+        from deckprobe.lib import device
 
         with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": tempfile.mkdtemp()}):
             opened = device.tunnel_command("open", "deck@host", 18080, 8080)
