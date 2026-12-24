@@ -1,5 +1,7 @@
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -124,6 +126,28 @@ class PluginTest(unittest.TestCase):
     def test_a_restore_without_a_kept_folder_stops_nothing(self):
         script = plugin.restore_script(self.host, "tool", "/k/tool")
         self.assertLess(script.index("nothing kept"), script.index("systemctl stop"))
+
+    def mirrored(self, script, source, installed):
+        for folder, text in ((source, "new"), (installed, "old")):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "package.json").write_text(text)
+            os.utime(folder / "package.json", (1_000_000_000, 1_000_000_000))
+        (installed / "left.js").write_text("x")
+        line = next(line for line in script.splitlines() if line.startswith("rsync "))
+        subprocess.run(shlex.split(line), check=True)
+        return {path.name: path.read_text() for path in installed.iterdir()}
+
+    @unittest.skipUnless(shutil.which("rsync"), "rsync is not installed")
+    def test_a_file_with_the_same_size_and_time_is_replaced(self):
+        root = Path(tempfile.mkdtemp())
+        host = plugin.Host("host.service", str(root / "plugins"))
+        with mock.patch.object(plugin, "INBOX", str(root / "inbox")):
+            install = plugin.install_script(host, "tool", str(root / "kept/tool"))
+        restore = plugin.restore_script(host, "tool", str(root / "kept/tool"))
+        for script, source in ((install, "inbox/unpacked/tool"), (restore, "kept/tool")):
+            with self.subTest(source=source):
+                found = self.mirrored(script, root / source, root / "plugins/tool")
+                self.assertEqual(found, {"package.json": "new"})
 
     def test_when_the_host_counts_as_loaded(self):
         before = {"global": True, "origin": 1.0, "now": 50.0, "latestFetch": 10.0}

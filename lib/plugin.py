@@ -22,6 +22,9 @@ from . import device, run
 
 KEPT = ".cache/deckprobe/kept"
 INBOX = "/tmp/deckprobe-plugin"
+# Compared by content: a rebuilt file can have the size and time of the one it replaces, which
+# rsync would otherwise take as unchanged.
+MIRROR = "rsync -a --checksum --delete"
 
 
 @dataclass
@@ -70,7 +73,7 @@ def install_script(host: Host, name: str, kept: str) -> str:
     return _around(host, [
         f"if [ -d {target} ] && [ ! -d {kept} ]; then cp -a {target} {kept}; fi",
         f"mkdir -p {target}",
-        f"rsync -a --delete {INBOX}/unpacked/{shlex.quote(name)}/ {target}/",
+        f"{MIRROR} {INBOX}/unpacked/{shlex.quote(name)}/ {target}/",
         *_owners(host, target),
         f"rm -rf {INBOX}",
     ])
@@ -80,7 +83,7 @@ def restore_script(host: Host, name: str, kept: str) -> str:
     target, kept = _target(host, name), shlex.quote(kept)
     missing = f"[ -d {kept} ] || {{ echo 'nothing kept for this plugin' >&2; exit 3; }}"
     return missing + "\n" + _around(host, [
-        f"rsync -a --delete {kept}/ {target}/",
+        f"{MIRROR} {kept}/ {target}/",
         f"rm -rf {kept}",
         f'rmdir --ignore-fail-on-non-empty "$(dirname {kept})" "$(dirname "$(dirname {kept})")"',
     ])
