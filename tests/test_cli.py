@@ -59,6 +59,15 @@ class CommandsTest(unittest.TestCase):
         self.assertEqual(parse("run", "probe/smoke", "--arg", "a=1").arg, ["a=1"])
         self.assertEqual(parse("measure", "perf", "--runs", "5").runs, 5)
 
+    def test_restart_quotes_the_unit_and_passes_force(self):
+        from deckprobe.commands import device
+        from deckprobe.lib.device import script_line
+
+        plain = parse("device", "restart-client")
+        forced = parse("device", "restart-client", "--unit", "my client;x", "--force")
+        self.assertEqual(script_line(*device.restart_args(plain)), "python3 -I - --unit steam-launcher.service")
+        self.assertEqual(script_line(*device.restart_args(forced)), "python3 -I - --unit 'my client;x' --force")
+
     def test_allow_lan_is_set_for_the_command(self):
         with mock.patch.dict(os.environ, {}, clear=False), redirect_stdout(io.StringIO()):
             os.environ.pop("DECKPROBE_ALLOW_LAN", None)

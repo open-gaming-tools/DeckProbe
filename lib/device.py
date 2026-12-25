@@ -56,10 +56,14 @@ def checked(command: str, where: str = "", sudo: bool = False, stdin: str = "") 
     return done.stdout
 
 
+def script_line(*args: str) -> str:
+    """The device's command line for a Python file read from standard input, each argument quoted."""
+    return " ".join(["python3", "-I", "-", *map(shlex.quote, args)])
+
+
 def script(path: Path, *args: str, where: str = "") -> str:
     """Runs a Python file of DeckProbe's on the device, from standard input; nothing is copied there."""
-    line = " ".join(["python3", "-I", "-", *map(shlex.quote, args)])
-    return checked(line, where, stdin=path.read_text(encoding="utf-8"))
+    return checked(script_line(*args), where, stdin=path.read_text(encoding="utf-8"))
 
 
 def copy(local: Path, remote: str, where: str = "", back: bool = False) -> None:

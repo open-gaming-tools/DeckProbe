@@ -16,7 +16,7 @@ from typing import List, Optional, Tuple
 from ...lib import config, run
 from ...screenshots.lib.cdp import open_session
 
-# The client's own tabs keep these places in the Quick Access strip, whatever the language.
+# The client's own tabs, by their place in the Quick Access strip.
 CLIENT_TABS = {"notifications": 0, "quick-settings": 2, "performance": 3}
 ESCAPE = {"key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27}
 TOASTS_TITLE = "notificationtoasts"

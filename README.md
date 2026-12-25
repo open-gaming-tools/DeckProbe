@@ -109,8 +109,9 @@ These run over SSH on `DECK_USER@DECK_HOST` (or `--ssh USER@HOST`).
   processes by name (`--process`) and path counts (`--count GLOB`).
 - `device restart-client` restarts the client's user unit and returns once its debugger targets
   have settled, with one SharedJSContext, then removes the client's shared memory segments in
-  `/dev/shm` that no process maps any more; a restart leaves the old ones behind. Exit code 0 when
-  the client settled within 150 s. Leave a minute between two restarts.
+  `/dev/shm` that are older than the restart and that no process maps. It refuses when the unit
+  became active less than a minute ago; `--force` restarts it anyway. Exit code 0 when the client
+  settled within 150 s, 1 when it did not, 2 when it refused.
 - `device plugin install ZIP` installs a plugin whose host runs as a system service: it stops the
   service, puts the ZIP's one top folder in the plugin folder, owned by the SSH user except the
   paths `--root-owned` names, starts the service and reports whether the host has loaded again in
@@ -127,7 +128,7 @@ These run over SSH on `DECK_USER@DECK_HOST` (or `--ssh USER@HOST`).
 ```bash
 deckprobe device state --service my-host.service --plugins-dir '~/my-host/plugins' --plugin my-plugin
 deckprobe device plugin install dist/my-plugin.zip --service my-host.service \
-  --plugins-dir /home/deck/my-host/plugins --root-owned .,plugin.json --tunnel
+  --plugins-dir /home/deck/my-host/plugins --root-owned bin/helper --tunnel
 deckprobe device plugin restore my-plugin --service my-host.service --plugins-dir /home/deck/my-host/plugins
 deckprobe capture composite ~/captures/screen.png --mask @account
 ```
@@ -206,7 +207,7 @@ nearest `.env` going up from the checkout (or the file `DECKPROBE_ENV_FILE` name
 |---|---|
 | `DECK_CDP_HOST`, `DECK_CDP_PORT` | the debugger (default `127.0.0.1:8080`) |
 | `DECK_USER`, `DECK_HOST` | the device for SSH: tunnel, limits, restore, keys |
-| `DECK_SUDO_PASS` | for `test keys deck --sudo` only |
+| `DECK_SUDO_PASS` | what runs as root on the device: `device ssh --sudo`, `device plugin`, `test keys deck --sudo` |
 | `DECKPROBE_ALLOW_LAN=1` | the same as `--allow-lan` |
 | `DECKPROBE_<KIND>_DIR` | output folders: `SCREENSHOTS`, `VIDEOS`, `UITESTS` |
 | `DECKPROBE_MASK_SELECTORS` | comma-separated selectors blacked out in captures, `@account` and `@layout` included |

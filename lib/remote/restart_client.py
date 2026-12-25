@@ -1,10 +1,11 @@
 """Restarts the client from outside and returns once its debugger targets have settled: one
-SharedJSContext, at least four targets and a list that no longer changes, within 150 s. Each
-restart leaves the old client's shared memory segments in /dev/shm, where the user's quota is a
-share of the tmpfs, so afterwards the segments no live process maps are removed. One JSON object
-per line; exit code 0 when the client settled.
+SharedJSContext, at least four targets and a list that no longer changes, within 150 s. Then it
+removes this user's client segments in /dev/shm that no live process maps and that are older than
+the restart. A unit that became active less than RECENT_S seconds ago is left alone unless --force
+is given. One JSON object per line; exit code 0 when the client settled, 1 when it did not, 2 when
+the restart was refused.
 
-    python3 -I - [--unit steam-launcher.service] [--port 8080]
+    python3 -I - [--unit steam-launcher.service] [--port 8080] [--force]
 """
 import argparse
 import glob
@@ -18,6 +19,7 @@ from datetime import datetime, timezone
 
 SHM = "/dev/shm"
 QUIET_S, FIRST_S, CEILING_S, MIN_TARGETS = 12, 25, 150, 4
+RECENT_S = 60
 
 
 def now():
@@ -65,6 +67,18 @@ def remove_orphans(older_than, folder=SHM, proc="/proc"):
     return removed, round(freed / 1048576, 1)
 
 
+def active_for(unit):
+    """Seconds since `unit` last became active; None when it has not since boot."""
+    shown = subprocess.run(["systemctl", "--user", "show", "--value", "-p", "ActiveEnterTimestampMonotonic", unit],
+                           capture_output=True, text=True).stdout.strip()
+    entered = int(shown) if shown.isdigit() else 0
+    return time.monotonic() - entered / 1e6 if entered else None
+
+
+def too_recent(age, force):
+    return not force and age is not None and age < RECENT_S
+
+
 def listing(port):
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=2) as r:
@@ -96,7 +110,12 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="restart_client")
     p.add_argument("--unit", default="steam-launcher.service")
     p.add_argument("--port", type=int, default=8080)
+    p.add_argument("--force", action="store_true")
     args = p.parse_args(argv)
+    age = active_for(args.unit)
+    if too_recent(age, args.force):
+        say("refused", activeForS=round(age, 1), recentS=RECENT_S)
+        return 2
     say("before", shmUsedPercent=used_percent())
     requested, started = time.time(), time.monotonic()
     rc = subprocess.run(["systemctl", "--user", "restart", args.unit]).returncode

@@ -148,13 +148,19 @@ def state(args) -> int:
 def _restart(p) -> None:
     _ssh_option(p)
     p.add_argument("--unit", default="steam-launcher.service", help="the client's user unit (default %(default)s)")
+    p.add_argument("--force", action="store_true",
+                   help="restart it even when its unit became active less than a minute ago")
     p.set_defaults(func=restart_client)
+
+
+def restart_args(args) -> list:
+    return ["--unit", args.unit, *(["--force"] if args.force else [])]
 
 
 def restart_client(args) -> int:
     from ..lib import device
 
-    done = device.run(f"python3 -I - --unit {args.unit}", args.ssh,
+    done = device.run(device.script_line(*restart_args(args)), args.ssh,
                       stdin=(REMOTE / "restart_client.py").read_text(encoding="utf-8"))
     sys.stdout.write(done.stdout)
     sys.stderr.write(done.stderr)

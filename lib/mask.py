@@ -15,7 +15,7 @@ from typing import Iterator, List, Optional
 STYLE_ID = "deckprobe-mask"
 VARIABLE = "DECKPROBE_MASK_SELECTORS"
 
-# The client's elements keep these readable class names next to the hashed ones.
+# `@account`: avatars, account and friend names, and anything marked `data-deckprobe-mask`.
 ACCOUNT = [
     ".avatarHolder",
     ".avatarFrame",

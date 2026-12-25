@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import shlex
@@ -8,6 +9,7 @@ import tempfile
 import time
 import unittest
 import zipfile
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -99,7 +101,7 @@ class MaskTest(unittest.TestCase):
 
 
 class PluginTest(unittest.TestCase):
-    host = plugin.Host("host.service", "/home/u/plugins", [".", "plugin.json"], "HostGlobal", "http://127.0.0.1:9/")
+    host = plugin.Host("host.service", "/home/u/plugins", ["bin/helper"], "HostGlobal", "http://127.0.0.1:9/")
 
     def zip_with(self, *names):
         path = Path(tempfile.mkdtemp()) / "p.zip"
@@ -119,9 +121,14 @@ class PluginTest(unittest.TestCase):
         lines = script.splitlines()
         self.assertEqual(lines[1:3], ["systemctl stop host.service", "trap 'systemctl start host.service' EXIT"])
         self.assertIn("cp -a /home/u/plugins/tool /home/u/.cache/deckprobe/kept/tool", script)
-        self.assertIn("chown root:root /home/u/plugins/tool", lines)
-        self.assertIn("chown root:root /home/u/plugins/tool/plugin.json", lines)
+        self.assertIn("chown root:root /home/u/plugins/tool/bin/helper", lines)
+        self.assertNotIn("chown root:root /home/u/plugins/tool", lines)
         self.assertEqual(lines[-1], "systemctl is-active host.service")
+
+    def test_a_dot_is_the_folder_itself(self):
+        host = plugin.Host("host.service", "/home/u/plugins", ["."])
+        lines = plugin.install_script(host, "tool", "/k/tool").splitlines()
+        self.assertIn("chown root:root /home/u/plugins/tool", lines)
 
     def test_a_restore_without_a_kept_folder_stops_nothing(self):
         script = plugin.restore_script(self.host, "tool", "/k/tool")
@@ -221,6 +228,33 @@ class RestartClientTest(unittest.TestCase):
         self.assertFalse(restart_client.settled(four, 11, 30))
         self.assertFalse(restart_client.settled(four[1:] + [("page", "d")], 20, 30))
         self.assertFalse(restart_client.settled(None, 20, 30))
+
+    def test_how_long_the_unit_has_been_active(self):
+        entered = str(int((time.monotonic() - 5) * 1e6))
+        with mock.patch("subprocess.run", return_value=done(out=entered + "\n")):
+            self.assertAlmostEqual(restart_client.active_for("u"), 5, delta=1)
+        with mock.patch("subprocess.run", return_value=done(out="0\n")):
+            self.assertIsNone(restart_client.active_for("u"))
+
+    def restart(self, age, *argv):
+        with mock.patch.object(restart_client, "active_for", return_value=age), \
+                mock.patch.object(restart_client, "settle", return_value=True), \
+                mock.patch.object(restart_client, "remove_orphans", return_value=(0, 0.0)), \
+                mock.patch.object(restart_client, "used_percent", return_value=1.0), \
+                mock.patch("subprocess.run", return_value=done()) as ran, redirect_stdout(io.StringIO()) as out:
+            code = restart_client.main(["--unit", "u", *argv])
+        return code, ran.call_count, json.loads(out.getvalue().splitlines()[0])["event"]
+
+    def test_a_unit_active_for_less_than_the_window_is_refused(self):
+        self.assertEqual(self.restart(restart_client.RECENT_S - 1), (2, 0, "refused"))
+
+    def test_force_restarts_it_anyway(self):
+        self.assertEqual(self.restart(1.0, "--force"), (0, 1, "before"))
+
+    def test_an_older_or_unknown_start_restarts(self):
+        for age in (restart_client.RECENT_S, None):
+            with self.subTest(age=age):
+                self.assertEqual(self.restart(age), (0, 1, "before"))
 
     def test_only_unmapped_older_segments_go(self):
         shm, proc = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
