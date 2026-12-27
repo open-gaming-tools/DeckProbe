@@ -424,6 +424,13 @@ class ChromiumTest(unittest.TestCase):
         self.assertFalse(self.snippet("actions/shown", {"selector": ".x"}, page))
         self.assertTrue(self.snippet("actions/shown", {"selector": "p:first-child"}, page))
 
+    def test_the_quick_access_box_is_the_tab_on_screen(self):
+        page = """document.body.innerHTML = '<div style="position: absolute; left: 40px; width: 300px">'
+          + '<div id="quickaccess_content_1" hidden>a</div>'
+          + '<div id="quickaccess_content_2" style="height: 200px">b</div></div>'"""
+        box = self.snippet("capture/qam-box", {"scope": "#none"}, page)
+        self.assertEqual((box["x"], box["width"], box["height"]), (40, 300, 200))
+
     def test_the_host_mark(self):
         page = "globalThis.HostGlobal = 1"
         found = self.snippet("device/host-mark", {"global": "HostGlobal", "resource": "http://127.0.0.1:1/"}, page)

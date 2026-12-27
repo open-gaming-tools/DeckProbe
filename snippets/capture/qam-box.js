@@ -1,6 +1,6 @@
 // target: qam
-// The Quick Access panel's box: the client's own panel first, then the element `args.scope` names,
-// widened to parents that are not much wider.
+// The box of the Quick Access panel on screen: the client's own panel first, then the element
+// `args.scope` names, widened to parents that are not much wider.
 (() => {
   const known = [
     '[id^="quickaccess_content_"]',
@@ -9,10 +9,12 @@
     "#QuickAccess-Menu",
     "#QuickAccess-NA",
   ];
+  // The menu keeps the content of every tab, so a match can be one that is not on screen.
+  const onScreen = (el) => el.getBoundingClientRect().width > 50;
+  const first = (selector) => Array.from(document.querySelectorAll(selector)).find(onScreen);
   const byClass = () =>
     Array.from(document.querySelectorAll("[class]")).find((c) => /quickaccess/i.test(String(c.className)));
-  const panel = () =>
-    known.map((s) => document.querySelector(s)).find(Boolean) || document.querySelector(args.scope) || byClass();
+  const panel = () => [...known, args.scope].map(first).find(Boolean) || byClass();
   const parentBoxes = (el) => {
     const out = [];
     for (let p = el.parentElement; p && out.length < 4; p = p.parentElement) out.push(p.getBoundingClientRect());
