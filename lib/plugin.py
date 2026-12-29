@@ -22,8 +22,8 @@ from . import device, run
 
 KEPT = ".cache/deckprobe/kept"
 INBOX = "/tmp/deckprobe-plugin"
-# Compared by content: a rebuilt file can have the size and time of the one it replaces, which
-# rsync would otherwise take as unchanged.
+# Compared by content: files from a ZIP all carry its old dates, so a rebuilt file can have the size
+# and time of the one it replaces, which rsync would otherwise take as unchanged.
 MIRROR = "rsync -a --checksum --delete"
 
 
@@ -64,6 +64,12 @@ def _around(host: Host, body: List[str]) -> str:
                       "trap - EXIT", f"systemctl start {service}", f"systemctl is-active {service}"])
 
 
+def _mirror(source: str, target: str) -> List[str]:
+    """Copies `source` over `target` and fails unless every file now matches it byte for byte."""
+    return [f"{MIRROR} {source}/ {target}/",
+            f"diff -rq {source} {target} >/dev/null || {{ echo 'the plugin folder does not match' >&2; exit 5; }}"]
+
+
 def _target(host: Host, name: str) -> str:
     return shlex.quote(f"{host.plugins_dir.rstrip('/')}/{name}")
 
@@ -73,7 +79,7 @@ def install_script(host: Host, name: str, kept: str) -> str:
     return _around(host, [
         f"if [ -d {target} ] && [ ! -d {kept} ]; then cp -a {target} {kept}; fi",
         f"mkdir -p {target}",
-        f"{MIRROR} {INBOX}/unpacked/{shlex.quote(name)}/ {target}/",
+        *_mirror(f"{INBOX}/unpacked/{shlex.quote(name)}", target),
         *_owners(host, target),
         f"rm -rf {INBOX}",
     ])
@@ -83,7 +89,7 @@ def restore_script(host: Host, name: str, kept: str) -> str:
     target, kept = _target(host, name), shlex.quote(kept)
     missing = f"[ -d {kept} ] || {{ echo 'nothing kept for this plugin' >&2; exit 3; }}"
     return missing + "\n" + _around(host, [
-        f"{MIRROR} {kept}/ {target}/",
+        *_mirror(kept, target),
         f"rm -rf {kept}",
         f'rmdir --ignore-fail-on-non-empty "$(dirname {kept})" "$(dirname "$(dirname {kept})")"',
     ])

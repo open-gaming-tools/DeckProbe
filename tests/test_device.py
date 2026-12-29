@@ -1,7 +1,6 @@
 import io
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -134,14 +133,18 @@ class PluginTest(unittest.TestCase):
         script = plugin.restore_script(self.host, "tool", "/k/tool")
         self.assertLess(script.index("nothing kept"), script.index("systemctl stop"))
 
+    def copy_lines(self, script):
+        lines = script.splitlines()
+        start = next(i for i, line in enumerate(lines) if line.startswith("rsync "))
+        return "\n".join(["set -e", *lines[start:start + 2]])
+
     def mirrored(self, script, source, installed):
         for folder, text in ((source, "new"), (installed, "old")):
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "package.json").write_text(text)
             os.utime(folder / "package.json", (1_000_000_000, 1_000_000_000))
         (installed / "left.js").write_text("x")
-        line = next(line for line in script.splitlines() if line.startswith("rsync "))
-        subprocess.run(shlex.split(line), check=True)
+        subprocess.run(["sh", "-c", self.copy_lines(script)], check=True)
         return {path.name: path.read_text() for path in installed.iterdir()}
 
     @unittest.skipUnless(shutil.which("rsync"), "rsync is not installed")
@@ -155,6 +158,22 @@ class PluginTest(unittest.TestCase):
             with self.subTest(source=source):
                 found = self.mirrored(script, root / source, root / "plugins/tool")
                 self.assertEqual(found, {"package.json": "new"})
+
+    @unittest.skipUnless(shutil.which("rsync"), "rsync is not installed")
+    def test_a_copy_that_does_not_match_fails(self):
+        root = Path(tempfile.mkdtemp())
+        host = plugin.Host("host.service", str(root / "plugins"))
+        script = self.copy_lines(plugin.restore_script(host, "tool", str(root / "kept/tool")))
+        (root / "kept/tool").mkdir(parents=True)
+        (root / "kept/tool/package.json").write_text("new")
+        fake = root / "bin"
+        fake.mkdir()
+        (fake / "rsync").write_text("#!/bin/sh\nexit 0\n")
+        (fake / "rsync").chmod(0o755)
+        env = dict(os.environ, PATH=f"{fake}{os.pathsep}{os.environ['PATH']}")
+        (root / "plugins/tool").mkdir(parents=True)
+        done = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stderr.strip()), (5, "the plugin folder does not match"))
 
     def test_when_the_host_counts_as_loaded(self):
         before = {"global": True, "origin": 1.0, "now": 50.0, "latestFetch": 10.0}
