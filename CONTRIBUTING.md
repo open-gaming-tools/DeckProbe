@@ -13,7 +13,7 @@ commands, snippets, fixes and tests.
 
 ```
 deckprobe            # the command; cli.py builds its parser
-commands/            # one module per group: device, capture, measure, test, explore
+commands/            # one module per group: device, capture, measure, test, explore, config
 lib/                 # the CDP client, settings, the guarded probe, snippets, captures, SSH
 lib/remote/          # scripts that run on the device from standard input
 snippets/            # the bundled snippets, for `deckprobe run` and the commands

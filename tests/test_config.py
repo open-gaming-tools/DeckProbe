@@ -60,9 +60,84 @@ class ConfigFileTest(unittest.TestCase):
         path = folder / config.CONFIG_NAME
         path.write_text(json.dumps({"selectors": {"ROW_SEL": ".r"}, "screenshots_dir": "shots"}))
         with mock.patch.dict(os.environ, {"DECKPROBE_ROW_SEL": ".kept"}, clear=True):
-            config.load_config_file(path)
+            config.load_config_file(config.ConfigFile(path, True))
             self.assertEqual(os.environ["DECKPROBE_ROW_SEL"], ".kept")
             self.assertEqual(os.environ["DECKPROBE_SCREENSHOTS_DIR"], str(folder / "shots"))
+
+
+class WhichConfigTest(unittest.TestCase):
+    def setUp(self):
+        base = Path(tempfile.mkdtemp()).resolve()
+        self.project, self.checkout = base / "project", base / "tools" / "checkout"
+        self.inside = self.project / "src"
+        self.inside.mkdir(parents=True)
+        self.checkout.mkdir(parents=True)
+
+    def write(self, folder, **values):
+        (folder / config.CONFIG_NAME).write_text(json.dumps(values))
+        return folder / config.CONFIG_NAME
+
+    def find(self, start):
+        upwards = config.find_upwards
+        with mock.patch.object(config, "find_upwards", lambda name, start=self.checkout: upwards(name, start)):
+            return config.config_file(start)
+
+    def load(self, file):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            return config.load_config_file(file), dict(os.environ)
+
+    def test_the_current_folder_comes_before_the_checkout(self):
+        beside = self.write(self.checkout)
+        self.assertEqual(self.find(self.inside), (beside, True))
+        project = self.write(self.project)
+        self.assertEqual(self.find(self.inside), (project, False))
+
+    def test_a_checkout_inside_the_project_keeps_the_projects_file_trusted(self):
+        path = self.write(self.project)
+        self.checkout = self.project / "deckprobe"
+        self.checkout.mkdir()
+        self.assertEqual(self.find(self.inside), (path, True))
+
+    def test_none_found(self):
+        self.assertIsNone(self.find(self.inside))
+
+    @unittest.skipUnless(hasattr(os, "getuid"), "files have no owner here")
+    def test_another_users_file_is_not_read(self):
+        self.write(self.project)
+        with mock.patch("os.getuid", return_value=os.getuid() + 1):
+            self.assertIsNone(self.find(self.inside))
+
+    def test_only_a_trusted_file_says_what_root_changes(self):
+        path = self.write(self.project, plugins_dir="/etc", plugin_service="x.service", snippet_dirs="s")
+        left_out, environ = self.load(config.ConfigFile(path, False))
+        self.assertEqual(left_out, ["plugins_dir", "plugin_service"])
+        self.assertEqual(environ, {"DECKPROBE_SNIPPET_DIRS": str(self.project / "s")})
+        self.assertEqual(self.load(config.ConfigFile(path, True))[1]["DECKPROBE_PLUGINS_DIR"], "/etc")
+
+    def test_a_selector_cannot_set_an_option(self):
+        path = self.write(self.project, selectors={"ALLOW_LAN": "1", "TUNNEL_DIR": "/x", "MY_SEL": ".m"})
+        left_out, environ = self.load(config.ConfigFile(path, True))
+        self.assertEqual(left_out, ["selectors.ALLOW_LAN", "selectors.TUNNEL_DIR"])
+        self.assertEqual(environ, {"DECKPROBE_MY_SEL": ".m"})
+
+    def test_a_broken_file_is_named(self):
+        path = self.project / config.CONFIG_NAME
+        for text in ("{", "[]"):
+            path.write_text(text)
+            with self.subTest(text=text), self.assertRaisesRegex(SystemExit, config.CONFIG_NAME):
+                self.load(config.ConfigFile(path, True))
+
+    def test_the_command_says_which_file_and_never_reads_an_env_there(self):
+        path = self.write(self.project, selectors={"ROW_SEL": ".r"}, plugin_service="x")
+        (self.project / ".env").write_text("DECKPROBE_CARD_SEL=.c\n")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(config.PREFIXES)}
+        done = subprocess.run([sys.executable, "-B", str(config.ROOT / "deckprobe"), "config"], cwd=self.inside,
+                              env={**env, "DECKPROBE_ENV_FILE": ""}, capture_output=True, text=True)
+        shown = json.loads(done.stdout)
+        self.assertEqual((shown["file"], shown["ignored"]), (str(path), ["plugin_service"]))
+        self.assertEqual(shown["settings"]["DECKPROBE_ROW_SEL"], ".r")
+        self.assertNotIn("DECKPROBE_CARD_SEL", shown["settings"])
+        self.assertIn("ignored plugin_service", done.stderr)
 
 
 class DefaultsTest(unittest.TestCase):

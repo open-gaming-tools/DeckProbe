@@ -71,7 +71,11 @@ folder and its lock file, and the folder `session_through_suspend.py` is given.
 
 ## Out of scope
 
-- A malicious `deckprobe.config.json` or snippet: DeckProbe trusts the project it runs for.
+- A project's own code. `test ui`, `capture screenshot`, `capture video` and `explore diag run` run
+  the Python of the project whose `deckprobe.config.json` applies, `run` its snippets in the client,
+  and they write where it says: use them only in a project you trust. A file found only from the
+  current folder cannot do more than that: it cannot name the folder or service `device plugin`
+  changes as root, nor set any other option of DeckProbe's.
 - Disturbing a client you point DeckProbe at on purpose.
 - Attacks that already need a shell on the developer's machine.
 

@@ -7,7 +7,7 @@ import sys
 import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-GROUPS = ("device", "capture", "measure", "test", "explore")
+GROUPS = ("device", "capture", "measure", "test", "explore", "config")
 
 
 def package():

@@ -2,14 +2,14 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://example.invalid/deckprobe.config.schema.json",
   "title": "DeckProbe project config",
-  "description": "deckprobe.config.json, found going up from the DeckProbe checkout. Every entry becomes a DECKPROBE_* environment variable when DeckProbe starts; a variable already set wins. Relative paths on this machine are taken from the file's folder; paths on the device are taken as they are.",
+  "description": "deckprobe.config.json, found going up from the current folder, or from the DeckProbe checkout when there is none. Every entry becomes a DECKPROBE_* environment variable when DeckProbe starts; a variable already set wins. Relative paths on this machine are taken from the file's folder; paths on the device are taken as they are.",
   "type": "object",
   "additionalProperties": true,
   "properties": {
     "$schema": { "type": "string" },
     "selectors": {
       "type": "object",
-      "description": "Selectors, routes and globals of the project under test. Each key becomes DECKPROBE_<key>.",
+      "description": "Selectors, routes and globals of the project under test. Each key becomes DECKPROBE_<key>; besides the ones below, a key can end in _SEL, _ID, _CLASS or _ROUTE.",
       "additionalProperties": { "type": "string" },
       "properties": {
         "HOME_MOUNT_ID": { "type": "string", "description": "Id of the project's root element on the Home page" },
@@ -48,7 +48,7 @@
       "description": "Folders of the project's message catalogs (one JSON file per language, a flat object of key and text) the UI suite actions read labels from. Becomes DECKPROBE_TEXTS_DIRS.",
       "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
     },
-    "plugins_dir": { "type": "string", "description": "The folder on the device the plugin host loads plugins from, taken as it is. Becomes DECKPROBE_PLUGINS_DIR." },
+    "plugins_dir": { "type": "string", "description": "The folder on the device the plugin host loads plugins from, taken as it is. Like the plugin_* keys, read only from a file found from the checkout. Becomes DECKPROBE_PLUGINS_DIR." },
     "plugin_service": { "type": "string", "description": "The plugin host's system service on the device. Becomes DECKPROBE_PLUGIN_SERVICE." },
     "plugin_root_owned": {
       "description": "Paths in a plugin folder that root owns after an install, `.` for the folder itself. Becomes DECKPROBE_PLUGIN_ROOT_OWNED.",

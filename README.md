@@ -75,6 +75,7 @@ Against the client on the same machine, skip the tunnel: the default is `127.0.0
 | `measure` | `perf` (mount time, longest frame gap and heap, from a perf config) |
 | `test` | `ui` (a project's UI suites), `click TARGET TEXT`, `keys deck\|mac KEY...` |
 | `explore` | `probe`, `diag list\|run`, `members`, `store`, `react`, `classes`, `elements`, `event`, `compare`, `scopes`, `console` |
+| `config` | which `deckprobe.config.json` is in use, and the settings that apply |
 | `run` | `run SNIPPET [--target T] [--arg KEY=VALUE]`, `run --expression EXPR`, `run --list` |
 
 Targets are named by alias (`bp` for Big Picture, `qam` for Quick Access, `sjc` for the
@@ -218,8 +219,9 @@ nearest `.env` going up from the checkout (or the file `DECKPROBE_ENV_FILE` name
 | `DECKPROBE_EXCLUSIVE_PROCESS` | a process that must not run during the guarded probe |
 | `DECKPROBE_LOCK_DIR` | where the session lock goes |
 
-`deckprobe.config.json`, found going up from the checkout, keeps a project's values in one place;
-relative paths are taken from the file's folder. Its schema is
+`deckprobe.config.json` keeps a project's values in one place. It is looked for from the current
+folder up, then from the checkout up, and only the first one found is read; `deckprobe config` says
+which, and what applies. Relative paths are taken from the file's folder. Its schema is
 [`docs/config.schema.json`](docs/config.schema.json).
 
 ```json
@@ -242,6 +244,11 @@ relative paths are taken from the file's folder. Its schema is
   "plugin_service": "my-host.service"
 }
 ```
+
+`plugins_dir` and the `plugin_*` keys say what `device plugin` replaces as root on the device, so
+they are read only from a file found from the checkout. With the checkout outside the project, pass
+the options or set the variables. A file in the current folder's path that belongs to another user
+of the machine is not read.
 
 Each selector becomes `DECKPROBE_<KEY>`; the defaults in `lib/selectors.py` are placeholders. Paths
 on the device (`plugins_dir`) are taken as they are.
