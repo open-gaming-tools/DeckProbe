@@ -2,6 +2,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,26 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def done(code=0, out="", err=""):
     return subprocess.CompletedProcess([], code, out, err)
+
+
+def detached(code):
+    """A process this test does not parent, so that once killed it is reaped and gone."""
+    out = subprocess.run(["sh", "-c", f'{sys.executable} -c "{code}" >/dev/null 2>&1 & echo $!'],
+                         capture_output=True, text=True).stdout
+    return int(out)
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def end(pid):
+    if alive(pid):
+        os.kill(pid, signal.SIGKILL)
 
 
 class SshTest(unittest.TestCase):
@@ -118,11 +139,41 @@ class PluginTest(unittest.TestCase):
     def test_the_install_keeps_owners_and_starts_the_service_on_failure(self):
         script = plugin.install_script(self.host, "tool", "/home/u/.cache/deckprobe/kept/tool")
         lines = script.splitlines()
-        self.assertEqual(lines[1:3], ["systemctl stop host.service", "trap 'systemctl start host.service' EXIT"])
+        stop = lines.index("systemctl stop host.service")
+        self.assertLess(stop, lines.index("trap 'systemctl start host.service' EXIT"))
         self.assertIn("cp -a /home/u/plugins/tool /home/u/.cache/deckprobe/kept/tool", script)
         self.assertIn("chown root:root /home/u/plugins/tool/bin/helper", lines)
         self.assertNotIn("chown root:root /home/u/plugins/tool", lines)
         self.assertEqual(lines[-1], "systemctl is-active host.service")
+
+    def stopped(self, group, *pids):
+        """Runs the stop on a fake control group holding `pids`; the exit code and what is still alive."""
+        root = Path(tempfile.mkdtemp())
+        (root / "bin").mkdir()
+        (root / "bin/systemctl").write_text(f'#!/bin/sh\n[ "$1" = show ] && echo "{group}"\nexit 0\n')
+        (root / "bin/systemctl").chmod(0o755)
+        for folder in ("", group):
+            (root / f"cg{folder}").mkdir(parents=True, exist_ok=True)
+            (root / f"cg{folder}/cgroup.procs").write_text("".join(f"{pid}\n" for pid in pids))
+        with mock.patch.object(plugin, "CGROUPS", str(root / "cg")):
+            lines = plugin.install_script(self.host, "tool", "/k/tool").splitlines()
+        script = "\n".join(lines[:lines.index("trap 'systemctl start host.service' EXIT")])
+        env = dict(os.environ, PATH=f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}")
+        code = subprocess.run(["bash", "-c", script], env=env, capture_output=True).returncode
+        return code, [pid for pid in pids if alive(pid)]
+
+    def started(self, code="import time; time.sleep(60)"):
+        pid = detached(code)
+        self.addCleanup(end, pid)
+        return pid
+
+    def test_the_stop_ends_what_the_service_left_running(self):
+        stubborn = self.started("import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)")
+        self.assertEqual(self.stopped("/system.slice/host.service", self.started(), stubborn), (0, []))
+
+    def test_without_a_group_the_stop_ends_nothing_else(self):
+        pid = self.started()
+        self.assertEqual(self.stopped("", pid), (0, [pid]))
 
     def test_a_dot_is_the_folder_itself(self):
         host = plugin.Host("host.service", "/home/u/plugins", ["."])

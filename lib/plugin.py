@@ -22,6 +22,7 @@ from . import device, run
 
 KEPT = ".cache/deckprobe/kept"
 INBOX = "/tmp/deckprobe-plugin"
+CGROUPS = "/sys/fs/cgroup"
 # Compared by content: files from a ZIP all carry its old dates, so a rebuilt file can have the size
 # and time of the one it replaces, which rsync would otherwise take as unchanged.
 MIRROR = "rsync -a --checksum --delete"
@@ -57,10 +58,30 @@ def _owners(host: Host, target: str) -> List[str]:
     return lines
 
 
+def _stop(service: str) -> List[str]:
+    """Stops the service and ends what it leaves running in its control group: a service that kills
+    only its main process (`KillMode=process`) keeps the rest alive, and the next start adds another
+    instance beside it. When some process outlives SIGKILL, the service stays stopped."""
+    return [
+        f"group=$(systemctl show -p ControlGroup --value {service})",
+        # Only the service's own group: an empty answer must never become the root group.
+        'case "$group" in /*.service) ;; *) group= ;; esac',
+        f'left() {{ [ -n "$group" ] || return 0; for pid in $(cat "{CGROUPS}$group/cgroup.procs" 2>/dev/null); do'
+        ' kill -0 "$pid" 2>/dev/null && echo "$pid"; done; true; }',
+        f"systemctl stop {service}",
+        "for signal in TERM KILL; do",
+        '  pids=$(left); [ -n "$pids" ] || break',
+        '  kill -s "$signal" $pids 2>/dev/null || true',
+        '  for _ in 1 2 3 4 5; do [ -n "$(left)" ] || break; sleep 1; done',
+        "done",
+        'pids=$(left); [ -z "$pids" ] || { echo "still running after the stop:" $pids >&2; exit 4; }',
+    ]
+
+
 def _around(host: Host, body: List[str]) -> str:
     """`body` as root with the service stopped; the service starts again also when `body` fails."""
     service = shlex.quote(host.service)
-    return "\n".join(["set -e", f"systemctl stop {service}", f"trap 'systemctl start {service}' EXIT", *body,
+    return "\n".join(["set -e", *_stop(service), f"trap 'systemctl start {service}' EXIT", *body,
                       "trap - EXIT", f"systemctl start {service}", f"systemctl is-active {service}"])
 
 

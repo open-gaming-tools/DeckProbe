@@ -114,14 +114,16 @@ These run over SSH on `DECK_USER@DECK_HOST` (or `--ssh USER@HOST`).
   became active less than a minute ago; `--force` restarts it anyway. Exit code 0 when the client
   settled within 150 s, 1 when it did not, 2 when it refused.
 - `device plugin install ZIP` installs a plugin whose host runs as a system service: it stops the
-  service, puts the ZIP's one top folder in the plugin folder, owned by the SSH user except the
-  paths `--root-owned` names, starts the service and reports whether the host has loaded again in
-  the SharedJSContext within `--timeout-s` (a new context, or `--host-global` appearing, or a fetch
-  from `--host-resource` after the restart). The first install keeps the folder it replaced on the
-  device, and `device plugin restore FOLDER` puts that one back the same way, so any number of
-  installs ends as the device was. Both compare the files by content and fail, with the service
-  started again, when the plugin folder does not match what they copied. A running game stops
-  both. The check reads through the debugger: `--tunnel` opens the tunnel for it when it is
+  service, ends whatever the stop left running in the service's control group, puts the ZIP's one
+  top folder in the plugin folder, owned by the SSH user except the paths `--root-owned` names,
+  starts the service and reports whether the host has loaded again in the SharedJSContext within
+  `--timeout-s` (a new context, or `--host-global` appearing, or a fetch from `--host-resource`
+  after the restart). The first install keeps the folder it replaced on the device, and
+  `device plugin restore FOLDER` puts that one back the same way, so any number of installs ends
+  as the device was. Both compare the files by content and fail, with the service started again,
+  when the plugin folder does not match what they copied; when a process of the service outlives
+  the stop, they fail before changing anything and leave the service stopped. A running game
+  stops both. The check reads through the debugger: `--tunnel` opens the tunnel for it when it is
   closed.
 - `capture composite OUT.png` saves the whole screen as gamescope composes it, every window
   included, through its screenshot request. `--mask` applies to the targets `--mask-target` names
