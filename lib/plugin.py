@@ -3,10 +3,11 @@ putting back what was there.
 
 The host's service is stopped while the plugin folder changes and started again afterwards. The
 first install keeps the folder it replaces in `~/.cache/deckprobe/kept/<name>` on the device, and
-`restore` puts that one back, so any number of installs in between end as the device was. Each
-reports whether the host has loaded again, as the client's SharedJSContext shows it: a new
-context, or, in the same one, the host's global appearing or a fetch from the host starting after
-the service came back.
+`restore` puts that one back, so any number of installs in between end as the device was. A folder
+left kept from earlier would be put back instead of the one found now, so an install that finds one
+stops unless told to replace it or to reuse it. Each reports whether the host has loaded again, as
+the client's SharedJSContext shows it: a new context, or, in the same one, the host's global
+appearing or a fetch from the host starting after the service came back.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import shlex
 import time
 import zipfile
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -95,10 +97,16 @@ def _target(host: Host, name: str) -> str:
     return shlex.quote(f"{host.plugins_dir.rstrip('/')}/{name}")
 
 
-def install_script(host: Host, name: str, kept: str) -> str:
+def _keep(target: str, kept: str, replace: bool) -> str:
+    if replace:
+        return f"if [ -d {target} ]; then rm -rf {kept}; cp -a {target} {kept}; fi"
+    return f"if [ -d {target} ] && [ ! -d {kept} ]; then cp -a {target} {kept}; fi"
+
+
+def install_script(host: Host, name: str, kept: str, replace: bool = False) -> str:
     target, kept = _target(host, name), shlex.quote(kept)
     return _around(host, [
-        f"if [ -d {target} ] && [ ! -d {kept} ]; then cp -a {target} {kept}; fi",
+        _keep(target, kept, replace),
         f"mkdir -p {target}",
         *_mirror(f"{INBOX}/unpacked/{shlex.quote(name)}", target),
         *_owners(host, target),
@@ -122,6 +130,23 @@ def kept_folder(name: str, where: str, create: bool = False) -> str:
     making = f'mkdir -p "$HOME/{KEPT}" && ' if create else ""
     home = device.checked(f'{making}printf %s "$HOME"', where).strip()
     return f"{home}/{KEPT}/{name}"
+
+
+def kept_since(kept: str, where: str = "") -> Optional[str]:
+    """When the folder at `kept` was kept, in UTC, or None when nothing is kept there. The copy
+    keeps the dates of what it copied, so the time is the folder's last status change."""
+    quoted = shlex.quote(kept)
+    seconds = device.checked(f"[ ! -d {quoted} ] || stat -c %Z {quoted}", where).strip()
+    if not seconds:
+        return None
+    return datetime.fromtimestamp(int(seconds), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def check_kept(name: str, since: Optional[str], choice: str) -> None:
+    if since and not choice:
+        raise RuntimeError(
+            f"a folder of {name} has been kept on the device since {since}, and restore would put that one back;"
+            " pass --kept replace to keep the folder installed now instead, or --kept reuse to keep that one")
 
 
 def mark(host: Host) -> Optional[Dict[str, Any]]:
@@ -161,22 +186,29 @@ def refuse_with_a_game(where: str) -> None:
         raise RuntimeError("a game is running on the device; close it first")
 
 
-def install(zip_path: Path, host: Host, where: str = "", timeout_s: float = 90) -> Dict[str, Any]:
+def install(zip_path: Path, host: Host, where: str = "", timeout_s: float = 90,
+            kept_choice: str = "") -> Dict[str, Any]:
+    """Installs the ZIP. With a folder already kept for the plugin, `kept_choice` says what to do with
+    it: `replace` keeps the folder installed now instead, `reuse` leaves it for restore."""
     name = folder_name(zip_path)
     refuse_with_a_game(where)
+    kept = kept_folder(name, where, create=True)
+    check_kept(name, kept_since(kept, where), kept_choice)
     before = mark(host)
     device.checked(f"rm -rf {INBOX} && mkdir -p {INBOX}", where)
     device.copy(zip_path, f"{INBOX}/plugin.zip", where)
     device.checked(f"cd {INBOX} && unzip -q plugin.zip -d unpacked", where)
-    script = install_script(host, name, kept_folder(name, where, create=True))
+    script = install_script(host, name, kept, replace=kept_choice == "replace")
     active = device.checked(script, where, sudo=True).strip().rpartition("\n")[2]
-    return {"plugin": name, "zipSha256": sha256(zip_path), "service": active,
+    return {"plugin": name, "zipSha256": sha256(zip_path), "service": active, "keptSince": kept_since(kept, where),
             **loaded_again(before, host, timeout_s)}
 
 
 def restore(name: str, host: Host, where: str = "", timeout_s: float = 90) -> Dict[str, Any]:
     refuse_with_a_game(where)
     before = mark(host)
-    script = restore_script(host, name, kept_folder(name, where))
-    active = device.checked(script, where, sudo=True).strip().rpartition("\n")[2]
-    return {"plugin": name, "restored": True, "service": active, **loaded_again(before, host, timeout_s)}
+    kept = kept_folder(name, where)
+    since = kept_since(kept, where)
+    active = device.checked(restore_script(host, name, kept), where, sudo=True).strip().rpartition("\n")[2]
+    return {"plugin": name, "restored": True, "keptSince": since, "service": active,
+            **loaded_again(before, host, timeout_s)}
