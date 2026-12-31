@@ -179,6 +179,9 @@ def _plugin(p) -> None:
     p.add_argument("--host-resource", default=os.environ.get("DECKPROBE_PLUGIN_HOST_RESOURCE", ""),
                    help="the start of the address the host serves its files from")
     p.add_argument("--timeout-s", type=float, default=90, help="how long the host may take to load again")
+    p.add_argument("--kept", choices=["replace", "reuse"], default="",
+                   help="install, with a folder already kept for the plugin: replace it with the one installed now,"
+                        " or reuse it for restore")
     p.add_argument("--tunnel", action="store_true", help="open the tunnel for the check when it is closed")
     p.set_defaults(func=plugin)
 
@@ -195,7 +198,7 @@ def plugin(args) -> int:
     def produce():
         with device.maybe_tunnel(args.tunnel, _local_port(0)):
             if args.action == "install":
-                return plugins.install(Path(args.source), host, args.ssh, args.timeout_s)
+                return plugins.install(Path(args.source), host, args.ssh, args.timeout_s, args.kept)
             return plugins.restore(args.source, host, args.ssh, args.timeout_s)
 
     return emit(produce)

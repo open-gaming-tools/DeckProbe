@@ -120,7 +120,10 @@ These run over SSH on `DECK_USER@DECK_HOST` (or `--ssh USER@HOST`).
   `--timeout-s` (a new context, or `--host-global` appearing, or a fetch from `--host-resource`
   after the restart). The first install keeps the folder it replaced on the device, and
   `device plugin restore FOLDER` puts that one back the same way, so any number of installs ends
-  as the device was. Both compare the files by content and fail, with the service started again,
+  as the device was. An install that finds a folder already kept for the plugin stops before
+  changing anything and says since when it is kept: `--kept replace` keeps the folder installed now
+  instead, `--kept reuse` keeps the earlier one. Both report the kept folder's time as `keptSince`,
+  in UTC. Both compare the files by content and fail, with the service started again,
   when the plugin folder does not match what they copied; when a process of the service outlives
   the stop, they fail before changing anything and leave the service stopped. A running game
   stops both. The check reads through the debugger: `--tunnel` opens the tunnel for it when it is

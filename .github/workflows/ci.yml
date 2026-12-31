@@ -27,7 +27,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install ruff
-        run: pipx install ruff==0.15.16
+        run: pipx install ruff==0.17.8
 
       - name: Compile every .py
         run: python -m compileall -q .
@@ -50,4 +50,4 @@ jobs:
 
       # The rules and the complexity ceiling are in biome.json.
       - name: Biome
-        run: npx --yes @biomejs/biome@2.6.9 lint snippets
+        run: npx --yes @biomejs/biome@2.6.12 lint snippets

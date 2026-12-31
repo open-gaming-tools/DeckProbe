@@ -236,6 +236,65 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(plugin.loaded(before, dict(before, **{"global": False}), self.host), "global appeared")
         self.assertIsNone(plugin.loaded(dict(before, origin=2.0, **{"global": False}), before, self.host))
 
+    def kept_on_device(self, seconds):
+        """A device whose kept folder dates from `seconds`, or holds none when empty; its commands."""
+        sent = []
+
+        def checked(command, where="", sudo=False, stdin=""):
+            sent.append((command, sudo))
+            if command.startswith("[ ! -d"):
+                return seconds
+            return "active" if sudo else "/home/u"
+
+        patches = [mock.patch.object(device, "checked", side_effect=checked),
+                   mock.patch.object(device, "copy"),
+                   mock.patch.object(plugin, "refuse_with_a_game"),
+                   mock.patch.object(plugin, "mark", return_value=None),
+                   mock.patch.object(plugin, "loaded_again", return_value={})]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return sent
+
+    def test_an_install_stops_on_a_folder_kept_earlier(self):
+        sent = self.kept_on_device("1798104600")
+        with self.assertRaises(RuntimeError) as refused:
+            plugin.install(self.zip_with("tool/plugin.json"), self.host)
+        message = str(refused.exception)
+        for part in ("since 2026-12-24T09:30:00Z", "--kept replace", "--kept reuse"):
+            self.assertIn(part, message)
+        device.copy.assert_not_called()
+        self.assertFalse(any(sudo for _, sudo in sent), "nothing as root")
+
+    def test_an_install_goes_on_with_a_choice_or_nothing_kept(self):
+        for seconds, choice in (("1798104600", "replace"), ("1798104600", "reuse"), ("", "")):
+            with self.subTest(choice=choice):
+                sent = self.kept_on_device(seconds)
+                result = plugin.install(self.zip_with("tool/plugin.json"), self.host, kept_choice=choice)
+                script = next(command for command, sudo in sent if sudo)
+                self.assertEqual("rm -rf /home/u/.cache/deckprobe/kept/tool" in script, choice == "replace")
+                self.assertEqual(result["keptSince"], "2026-12-24T09:30:00Z" if seconds else None)
+
+    def kept_after(self, replace):
+        root = Path(tempfile.mkdtemp())
+        for folder, text in (("plugins/tool", "now"), ("kept/tool", "earlier")):
+            (root / folder).mkdir(parents=True)
+            (root / folder / "package.json").write_text(text)
+        host = plugin.Host("host.service", str(root / "plugins"))
+        lines = plugin.install_script(host, "tool", str(root / "kept/tool"), replace).splitlines()
+        keep = next(line for line in lines if line.startswith("if [ -d"))
+        subprocess.run(["sh", "-c", keep], check=True)
+        return (root / "kept/tool/package.json").read_text()
+
+    def test_replace_keeps_the_folder_installed_now(self):
+        self.assertEqual(self.kept_after(replace=True), "now")
+        self.assertEqual(self.kept_after(replace=False), "earlier")
+
+    def test_the_restore_says_when_its_folder_was_kept(self):
+        self.kept_on_device("1798104600")
+        result = plugin.restore("tool", self.host)
+        self.assertEqual(result["keptSince"], "2026-12-24T09:30:00Z")
+
     def test_it_gives_up_at_the_timeout(self):
         with mock.patch.object(plugin, "mark", return_value=None):
             result = plugin.loaded_again(None, self.host, 0)
