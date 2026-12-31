@@ -48,7 +48,7 @@ screenshot and video scenarios and perf configs live in that project, found thro
 ```bash
 python3 -I -m unittest discover -s tests -t .
 ruff check .
-npx --yes @biomejs/biome@2.6.9 lint snippets
+npx --yes @biomejs/biome@2.6.12 lint snippets
 ```
 
 ## Pull requests
