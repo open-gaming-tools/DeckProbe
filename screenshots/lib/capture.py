@@ -1,217 +1,128 @@
-"""
-Screenshot capture helpers. Each `capture_*` function takes a Session
-opened against the right surface and writes the PNG to disk.
+"""Screenshot helpers: the Big Picture window, or the Quick Access panel clipped to its box.
 
-Surfaces:
-  - `bigpicture` — the main Big Picture window (home, library, modals
-    rendered inside the BP root).
-  - `qam` — the popup QAM window. May fall back to bigpicture when the
-    QAM popup is too small or off-screen (compositor returns a black
-    frame of <60KB in that case).
+Elements named in DECKPROBE_MASK_SELECTORS are blacked out while each capture is taken.
 """
 from __future__ import annotations
 
 import base64
-import os
-import sys
+import json
 import time
-
-_DECKPROBE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-if _DECKPROBE_DIR not in sys.path:
-    sys.path.insert(0, _DECKPROBE_DIR)
-from lib import selectors as _SEL  # noqa: E402
-_QAM_SCOPE = _SEL.QAM_SCOPE_SEL
-
-
-def _sub_sel(expr: str) -> str:
-    return expr.replace("__QAM_SCOPE__", _QAM_SCOPE)
 from pathlib import Path
 from typing import Optional
 
-from .cdp import Session, list_targets, find_target
+from ...lib import mask, run
+from .cdp import Session, find_target, list_targets
 
-QAM_CAPTURE_BLANK_THRESHOLD = 20_000  # bytes — retry if compositor returns black frame
+# A panel capture under this size is a blank frame from the compositor.
+QAM_CAPTURE_BLANK_THRESHOLD = 20_000
 
-
-# Surfaces that the QAM popup typically renders inside.
 QAM_TITLE_SUBSTRING = "QuickAccess"
 BIGPICTURE_TITLE_SUBSTRING = "Big Picture"
 SHARED_JS_TITLE_SUBSTRING = "SharedJSContext"
 
 
-# QAM panel clip expression. Anchors on Steam's own QuickAccess panel
-# selectors first (most reliable bounding rect), falling back to our
-# own scope element. Parent walker stops when a significantly wider
-# ancestor is reached. No landscape rejection — the caller decides
-# what to do with the rect (blank-frame retry handles bad captures).
-_QAM_PANEL_CLIP_EXPR = """
-(function(){
-  var el = null;
-  // Primary: Steam QuickAccess panel selectors (match legacy script).
-  var sel = [
-    '[id^="quickaccess_content_"]',
-    '[class*="quickaccessmenu_PanelOuterNav"]',
-    '[class*="QuickAccess"][class*="Panel"]',
-    '#QuickAccess-Menu',
-    '#QuickAccess-NA',
-  ];
-  for (var s of sel) { var m = document.querySelector(s); if (m) { el = m; break; } }
-  // Fallback: our own scope element.
-  if (!el) el = document.querySelector('__QAM_SCOPE__');
-  if (!el) {
-    var cands = Array.from(document.querySelectorAll('[class]'));
-    for (var c of cands) {
-      var cls = String(c.className || '');
-      if (cls.includes('QuickAccess') || cls.includes('quickaccess')) { el = c; break; }
-    }
-  }
-  if (!el) return null;
-  var best = el;
-  var bestRect = el.getBoundingClientRect();
-  for (var p = el.parentElement, i = 0; p && i < 4; p = p.parentElement, i++) {
-    var pr = p.getBoundingClientRect();
-    if (pr.width <= 0 || pr.height <= 0) continue;
-    if (pr.width > bestRect.width * 1.15) break;
-    best = p; bestRect = pr;
-  }
-  return {
-    x: Math.max(0, Math.floor(bestRect.left)),
-    y: Math.max(0, Math.floor(bestRect.top)),
-    width: Math.max(1, Math.ceil(bestRect.width)),
-    height: Math.max(1, Math.ceil(bestRect.height)),
-    scale: 1,
-  };
-})()
+def _scope() -> str:
+    from ...lib import selectors
+
+    return selectors.QAM_SCOPE_SEL
+
+
+# A modal's blurred backdrop bleeds onto its content on the window's own surface; the system
+# surface draws it right, so captures switch surfaces only while a modal is open.
+_MODAL_PRESENT_EXPR = """
+Array.from(document.querySelectorAll('[class*=ModalOverlay],[class*=ModalPosition]'))
+  .some((el) => el.getBoundingClientRect().height > 50)
+"""
+
+_REPAINT_EXPR = """
+((scope) => {
+  const s = document.querySelector(scope) || document.body;
+  s.scrollTop += 1; s.scrollTop -= 1;
+  const f = document.activeElement;
+  if (f && f.blur) f.blur();
+  if (f && f.focus) f.focus();
+})(%s)
 """
 
 
 def _capture(session: Session, out_path: Path, clip: Optional[dict] = None, from_surface: bool = True) -> Path:
-    """Run Page.captureScreenshot on the given session and write the PNG.
-
-    `from_surface=True` (default) uses the window's own rendering surface —
-    correct for Big Picture captures (no compositor bleed from other windows).
-    `from_surface=False` uses the system compositor surface — required for QAM
-    popup captures to get correct portrait proportions.
-    """
     session.call("Page.enable")
     params: dict = {"format": "png"}
     if not from_surface:
         params["fromSurface"] = False
     if clip:
-        params["clip"] = clip
-        params["captureBeyondViewport"] = False
-    msg = session.call("Page.captureScreenshot", params)
-    data = msg.get("result", {}).get("data", "")
-    raw = base64.b64decode(data) if data else b""
+        params.update(clip=clip, captureBeyondViewport=False)
+    with mask.masked(session, mask.selectors()):
+        data = session.call("Page.captureScreenshot", params).get("result", {}).get("data", "")
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_bytes(raw)
+    out_path.write_bytes(base64.b64decode(data) if data else b"")
     return out_path
 
 
 def _qam_panel_clip(session: Session) -> Optional[dict]:
-    """Measure the QAM panel via the legacy clip expression and return a
-    `Page.captureScreenshot` clip dict, or `None` when no panel is
-    present / the rect is too small to be meaningful."""
     try:
-        rect = session.evaluate(_sub_sel(_QAM_PANEL_CLIP_EXPR))
-    except Exception:
+        rect = session.evaluate(run.bundled("capture/qam-box", scope=_scope()))
+    except (OSError, RuntimeError):
         return None
-    if not isinstance(rect, dict):
-        return None
-    if rect.get("width", 0) < 50 or rect.get("height", 0) < 50:
+    if not isinstance(rect, dict) or rect.get("width", 0) < 50 or rect.get("height", 0) < 50:
         return None
     return rect
 
 
-# A Steam modal overlay paints a frosted-glass `backdrop-filter: blur()`
-# scrim. Under fromSurface=true that blur bleeds onto the modal content (the
-# whole capture comes out blurry); the system-compositor surface
-# (fromSurface=false) composites backdrop-filter correctly, so we switch
-# surfaces only when a modal is actually on screen — non-modal captures (home,
-# about, settings, context menus) keep their existing fromSurface=true path.
-_MODAL_PRESENT_EXPR = """
-(function(){
-  var els = document.querySelectorAll('[class*=ModalOverlay],[class*=ModalPosition]');
-  for (var i = 0; i < els.length; i++) {
-    if (els[i].getBoundingClientRect().height > 50) return true;
-  }
-  return false;
-})()
-"""
+def _open(host: str, port: int, title: str) -> Optional[Session]:
+    target = find_target(list_targets(host, port), title)
+    return Session.open(host, port, target) if target else None
+
+
+def _modal_open(session: Session) -> bool:
+    try:
+        return session.evaluate(_MODAL_PRESENT_EXPR) is True
+    except (OSError, RuntimeError):
+        return False
 
 
 def capture_bigpicture(host: str, port: int, out_path: Path) -> Optional[Path]:
-    targets = list_targets(host, port)
-    target = find_target(targets, BIGPICTURE_TITLE_SUBSTRING)
-    if not target:
+    session = _open(host, port, BIGPICTURE_TITLE_SUBSTRING)
+    if not session:
         return None
-    sess = Session.open(host, port, target)
     try:
-        modal = False
-        try:
-            modal = sess.evaluate(_MODAL_PRESENT_EXPR) is True
-        except Exception:
-            pass
-        return _capture(sess, out_path, from_surface=not modal)
+        return _capture(session, out_path, from_surface=not _modal_open(session))
     finally:
-        sess.close()
+        session.close()
+
+
+def _qam_once(host: str, port: int, out_path: Path) -> Optional[Path]:
+    session = _open(host, port, QAM_TITLE_SUBSTRING)
+    if not session:
+        return None
+    try:
+        path = _capture(session, out_path, clip=_qam_panel_clip(session))
+        if path.stat().st_size > QAM_CAPTURE_BLANK_THRESHOLD:
+            return path
+        session.evaluate(_REPAINT_EXPR % json.dumps(_scope()))
+        return None
+    finally:
+        session.close()
 
 
 def capture_qam(host: str, port: int, out_path: Path, fallback_to_bp: bool = True) -> Optional[Path]:
-    """Capture the QAM popup, clipped to the panel rect (legacy
-    parent-walker approach) so the resulting PNG is portrait-shaped.
-
-    Retries up to 5 times when the compositor returns a blank/black frame
-    (size < QAM_CAPTURE_BLANK_THRESHOLD). Only falls back to Big Picture
-    when the QAM popup target is entirely absent.
-    """
-    targets = list_targets(host, port)
-    target = find_target(targets, QAM_TITLE_SUBSTRING)
-    if not target:
-        if fallback_to_bp:
-            return capture_bigpicture(host, port, out_path)
-        return None
-    for attempt in range(5):
-        sess = Session.open(host, port, target)
-        try:
-            clip = _qam_panel_clip(sess)
-            # Use the popup's own rendering surface (fromSurface=True/default).
-            # fromSurface=False (compositor) was returning a 1280px-wide frame
-            # with the panel clipped incorrectly — causing a black band on the right.
-            p = _capture(sess, out_path, clip=clip, from_surface=True)
-        finally:
-            try:
-                sess.close()
-            except Exception:
-                pass
-        if p and p.exists() and p.stat().st_size > QAM_CAPTURE_BLANK_THRESHOLD:
-            return p
-        if attempt < 4:
-            # Nudge compositor to repaint (same strategy as legacy script)
-            try:
-                from .cdp import Session as _S
-                ns = _S.open(host, port, target)
-                try:
-                    ns.evaluate(_sub_sel("""(function(){
-  var s = document.querySelector('__QAM_SCOPE__') || document.body;
-  if (s) { s.scrollTop += 1; s.scrollTop -= 1; }
-  var f = document.activeElement;
-  if (f && f.blur) f.blur();
-  if (f && f.focus) f.focus();
-})()"""))
-                finally:
-                    ns.close()
-            except Exception:
-                pass
-            time.sleep(0.8)
+    """The panel, clipped to its box. Tried up to five times while the frame comes back blank;
+    Big Picture is captured instead only when there is no panel target at all."""
+    if not find_target(list_targets(host, port), QAM_TITLE_SUBSTRING):
+        return capture_bigpicture(host, port, out_path) if fallback_to_bp else None
+    for _ in range(5):
+        path = _qam_once(host, port, out_path)
+        if path:
+            return path
+        time.sleep(0.8)
     return out_path if out_path.exists() else None
 
 
 def capture(host: str, port: int, surface: str, out_path: Path) -> Optional[Path]:
-    """Generic dispatcher. `surface` is one of `"bigpicture"` or `"qam"`."""
+    """`surface` is `bigpicture` (or `bp`) or `qam`."""
     surface = surface.lower()
     if surface in ("bigpicture", "bp", "bigpicture_window"):
         return capture_bigpicture(host, port, out_path)
     if surface in ("qam", "quickaccess"):
         return capture_qam(host, port, out_path)
-    raise ValueError(f"Unknown surface {surface!r}; expected 'bigpicture' or 'qam'")
+    raise ValueError(f"unknown surface {surface!r}; expected 'bigpicture' or 'qam'")

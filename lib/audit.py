@@ -39,9 +39,9 @@ class RunFolder:
             record["params"] = truncate(record["params"])
         self._append("audit.jsonl", record)
 
-    def targets(self, batch: str, targets: List[Dict[str, Any]]) -> None:
+    def targets(self, run: str, targets: List[Dict[str, Any]]) -> None:
         keep = ("id", "type", "title", "url")
-        self._append("targets.jsonl", {"batch": batch, "targets": [{k: t.get(k) for k in keep} for t in targets]})
+        self._append("targets.jsonl", {"run": run, "targets": [{k: t.get(k) for k in keep} for t in targets]})
 
     def result(self, **record: Any) -> None:
         self._append("results.jsonl", record)

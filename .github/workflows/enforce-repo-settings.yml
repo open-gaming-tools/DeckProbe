@@ -18,7 +18,7 @@ jobs:
     uses: open-gaming-tools/.github/.github/workflows/enforce-repo-settings.yml@main
     with:
       # The checks this repository's CI reports on a pull request, separated by commas.
-      required-checks: "tests / tests,Python syntax + ruff smoke,Node .cjs syntax,title / title"
+      required-checks: "tests / tests,Python syntax and ruff,Snippets with Biome,title / title"
       app-client-id: ${{ vars.ORG_BOT_CLIENT_ID }}
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
     secrets:

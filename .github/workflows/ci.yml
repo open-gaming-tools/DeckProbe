@@ -14,8 +14,8 @@ jobs:
   tests:
     uses: open-gaming-tools/.github/.github/workflows/python-tool.yml@main
 
-  python-syntax:
-    name: Python syntax + ruff smoke
+  lint:
+    name: Python syntax and ruff
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,17 +27,17 @@ jobs:
           python-version: "3.11"
 
       - name: Install ruff
-        run: pipx install ruff
+        run: pipx install ruff==0.15.16
 
       - name: Compile every .py
         run: python -m compileall -q .
 
-      # Pyflakes only: undefined, unused and unreachable names, no style rules.
-      - name: Ruff (bug-catching only)
-        run: ruff check --select F .
+      # The rules and the complexity ceiling are in ruff.toml.
+      - name: Ruff
+        run: ruff check .
 
-  cjs-syntax:
-    name: Node .cjs syntax
+  snippets:
+    name: Snippets with Biome
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,12 +46,8 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "20"
+          node-version: "24"
 
-      # A probe typo would otherwise show up only the next time the probe runs against a device.
-      - name: Parse every .cjs
-        run: |
-          set -e
-          find . -name '*.cjs' -not -path './node_modules/*' | while read -r f; do
-            node --check "$f"
-          done
+      # The rules and the complexity ceiling are in biome.json.
+      - name: Biome
+        run: npx --yes @biomejs/biome@2.6.9 lint snippets

@@ -1,158 +1,85 @@
 # Security Policy
 
-DeckProbe is a developer-only toolkit. It runs entirely on a contributor's
-workstation, connects to a Steam Deck (or a SteamOS VM) over SSH + Chrome
-DevTools Protocol, and never ships inside the host plugin bundle. The
-threat model is therefore narrower than a typical end-user package, but
-the toolkit still touches a live device and reads / writes against its
-runtime — so security reports are welcome.
+DeckProbe is a developer tool. It runs on a developer's machine, reaches a Steam client through
+its debugger port, usually on a device over an SSH tunnel, and never ships inside a plugin.
 
-## Supported Versions
+## Supported versions
 
-DeckProbe has no semver and no releases. Every change lands on `main`
-and is logged by date in `CHANGELOG.md`. Only the latest `main` is
-supported for security fixes.
+Only the latest release, and `main`, get security fixes.
 
-| Version            | Supported |
-| ------------------ | --------- |
-| Latest main branch | ✅         |
-| Older commits      | ❌         |
+## Reporting a vulnerability
 
----
+Report it privately through GitHub Security Advisories:
+<https://github.com/open-gaming-tools/deckprobe/security/advisories/new>
 
-## Reporting a Vulnerability
+Please include the steps to reproduce, what you expected and what happened, the impact (on the
+developer's machine, the device, or both) and, if you have one, a suggested fix. Do not disclose
+the issue publicly before a fix is released. Fixes are listed in the release notes and, when
+warranted, in an advisory.
 
-If you discover a security issue in DeckProbe (the CLI, probe scaffolds,
-screenshot pipeline, perf bench, UI test runner, or the config / loader
-infrastructure), please report it responsibly.
+## What the debugger port gives
 
-### Preferred Contact
+The port gives full control of the client: whoever reaches it can read the account, friends,
+library and everything else the client holds, and run code in it. DeckProbe refuses a debugger
+outside loopback unless `--allow-lan` is passed, and the guarded probe and `explore scopes`
+refuse it even then. Reach a device through an SSH tunnel, close the tunnel when you are done,
+and turn the port off when you no longer need it (see the README's Security section).
 
-Open a private security report through GitHub Security Advisories:
+## What changes the client or the device
 
-* GitHub: <https://github.com/santojon/Deck-Shelves/security/advisories>
+These change the client or the device; everything else DeckProbe does is a read.
 
-If private advisories are unavailable, contact the maintainer directly
-before publicly disclosing the issue.
+- `run` evaluates the snippet or expression it is given, and `explore diag run` runs a project's
+  script, whatever those do.
+- `explore probe --mode diff-focus`, `center` and `center-follow` move focus or scroll; `diff-focus`
+  also adds the focus class to the first card.
+- `explore event` registers a callback and keeps its payload in a `__deckprobe_event` global
+  until it is collected.
+- `explore scopes` turns the debugger domain on for its read and off again.
+- The guarded probe at `N1` keeps objects in an object group it releases before closing; at `N2`
+  it adds bindings named `__deckprobe_*`.
+- Captures with a mask add a style element for the capture and remove it after; screenshot and
+  video scenarios, UI suites and `measure perf` open and close panels, navigate and click as
+  their authors wrote them.
+- `test click` sends a mouse click. `test keys deck` creates a virtual keyboard on the device for
+  the run, as root with `--sudo`; `test keys mac` posts key presses to the Mac client.
+- `device restore` deletes the `__deckprobe_*` globals; with `--remove-flag`, after a
+  confirmation, it deletes the file that turns the debugger port on.
+- `tools/session_through_suspend.py` suspends the device and wakes it with the RTC alarm.
+- `device ssh` runs the command it is given, as root with `--sudo`.
+- `device restart-client` restarts the client and deletes the client's shared memory segments in
+  `/dev/shm` that no process maps.
+- `device plugin install` and `restore`, as root, stop and start the plugin host's service and
+  replace a plugin folder; the folder an install replaced is kept in
+  `~/.cache/deckprobe/kept/<folder>` until `restore` puts it back. The ZIP passes through
+  `/tmp/deckprobe-plugin`, removed afterwards.
+- `capture composite` sets and removes gamescope's screenshot request on the X root window; the
+  image passes through a folder in `/tmp`, removed once it is copied.
 
----
+On the device itself DeckProbe also writes files when it runs there: the guarded probe's run
+folder and its lock file, and the folder `session_through_suspend.py` is given.
 
-## What to Include
+## Sensitive data
 
-Please include as much information as possible:
+- `DECK_SUDO_PASS` is kept out of the environment, so no child process inherits it, and only
+  goes to `sudo -S` on standard input. Only the `DECK_*` and `DECKPROBE_*` keys of a `.env` are
+  loaded; nothing a `.env` holds overwrites the environment.
+- Captures, recordings and saved outputs can hold account, friends and library data. They go to
+  the user's cache unless a folder is named; mask what a capture should not show, and keep them
+  out of repositories.
+- DeckProbe sends nothing anywhere but to the debugger and the SSH host it is pointed at.
 
-* Vulnerability type
-* Steps to reproduce
-* Expected vs actual behavior
-* Impact assessment (does it affect contributors using the toolkit, the
-  Steam Deck the toolkit connects to, or both?)
-* Logs, screenshots, or CDP probe output (if applicable)
-* Suggested mitigation or patch (optional)
+## Out of scope
 
-A minimal reproduction — ideally as a small `.cjs` probe or shell
-command — is highly appreciated.
+- A project's own code. `test ui`, `capture screenshot`, `capture video` and `explore diag run` run
+  the Python of the project whose `deckprobe.config.json` applies, `run` its snippets in the client,
+  and they write where it says: use them only in a project you trust. A file found only from the
+  current folder cannot do more than that: it cannot name the folder or service `device plugin`
+  changes as root, nor set any other option of DeckProbe's.
+- Disturbing a client you point DeckProbe at on purpose.
+- Attacks that already need a shell on the developer's machine.
 
----
+## Dependencies
 
-## Disclosure Policy
-
-To help protect contributors and the devices they connect to:
-
-* Do not publicly disclose vulnerabilities before a fix is available.
-* Security issues will be investigated as quickly as possible.
-* Once resolved, fixes are noted in `CHANGELOG.md` (and in advisories
-  when warranted).
-
-Depending on severity, temporary mitigations (selector overrides,
-disabling specific probes) may be recommended before a full patch
-lands.
-
----
-
-## Scope
-
-The following areas are in scope:
-
-* The CLI (`cli.py`) and subcommand dispatch
-* The shared `.env` / `deckprobe.config.json` loader
-* The CDP session helpers (`cdp.py`, `cdp.cjs`, `lib/cdp.py`)
-* The screenshot pipeline scaffold and capture helpers
-* The UI test runner and suite loader
-* The perf bench harness
-* Selector substitution logic in `lib/selectors.{py,cjs}`
-* `tools/inject_classmap.py` (the only probe that writes to the device)
-* Dependency vulnerabilities affecting the shipped Python helpers
-
-Generally out of scope:
-
-* Issues caused by a malicious / modified `deckprobe.config.json` placed
-  at the parent repo root (the toolkit trusts its parent project — bad
-  config can break your dev loop but isn't a vulnerability path)
-* Denial of service against a Steam Deck you intentionally point the
-  toolkit at (the toolkit is a debugging tool by design)
-* Issues that require already-privileged shell access to the
-  contributor's workstation
-* Vulnerabilities caused exclusively by outdated third-party Python
-  packages on the contributor's host
-* Theoretical-only attacks without realistic exploitation paths
-
----
-
-## Security Goals
-
-DeckProbe aims to:
-
-* Stay project-agnostic and **never** ship inside a user-facing plugin
-  bundle
-* Operate fully locally — no telemetry, no remote reporting, no
-  background network calls
-* Treat `.env` and SSH credentials as the only sensitive inputs and
-  never log them
-* Minimise what's written to the Steam Deck — only `inject_classmap.py`
-  writes (a JSON snapshot of CSS-Modules hashes); every other probe is
-  read-only
-* Keep third-party dependencies minimal (stdlib + `ws` for the Node
-  CDP helper) and auditable
-
----
-
-## Dependency Management
-
-DeckProbe's surface is small (Python stdlib + `node` for `.cjs` probes).
-Direct dependencies are reviewed for:
-
-* Known CVEs
-* Supply-chain risks
-* Unmaintained packages
-* Excessive permissions or unsafe behaviors
-
----
-
-## Hardening Recommendations for Contributors
-
-* Keep DeckProbe checkouts current with the parent project's pinned
-  reference (submodule SHA or workspace package version)
-* Store SSH credentials and `DECK_SUDO_PASS` only in the gitignored
-  `.env` at the parent repo root
-* Don't run DeckProbe against devices you don't own or aren't authorised
-  to debug
-* When sharing CDP probe output for support, scrub `DECK_HOST`,
-  `DECK_USER`, and any tokens that may have surfaced in console
-  captures
-* Keep SteamOS and the plugin host updated on the target device
-
----
-
-## Compatibility Notice
-
-DeckProbe interacts with Steam (via CDP) and with the host's SSH
-service. Security guarantees are limited by the security posture of
-the target device's SteamOS / SSH stack and of the contributor's
-network path to it.
-
----
-
-## Acknowledgements
-
-Responsible disclosures may be acknowledged in `CHANGELOG.md`, unless
-anonymity is requested.
+DeckProbe uses only Python's standard library; `ffmpeg` is called for recordings, and `ssh` and
+`scp` for devices.

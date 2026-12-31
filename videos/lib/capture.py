@@ -1,31 +1,21 @@
-"""Video-capture helper for scenario authors — thin wrapper around
-deckprobe.lib.video (CDP screencast + local ffmpeg encode), matching the
-screenshot scenarios' single-call ergonomics (`capture_bigpicture(...)`)."""
+"""`record()`: a screen recording around a block of a video scenario."""
 from __future__ import annotations
 
-import time
+import os
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from deckprobe.lib.video import start_screencast, encode_mp4
+from ...lib.video import start_screencast
 
 
 @contextmanager
-def record(host: str, port: int, target_title: str, out_dir: Path, name: str, *, fps: int = 10) -> Iterator[None]:
-    """Records `target_title`'s CDP screencast (`"Big Picture"`, `"QuickAccess"`,
-    ...) for the duration of the `with` block, encoding to `<out_dir>/<name>`
-    (should end in .mp4) on exit. Drive the flow inside the block on a
-    session you already hold (`sjc`, or a fresh one) — never on this
-    recording connection itself, which deckprobe.lib.video keeps separate
-    on purpose (see its module docstring). A no-op encode (nothing written)
-    when zero frames were captured, so a failed/empty recording doesn't
-    crash the scenario or leave a corrupt .mp4."""
-    frames_dir = out_dir / "_frames" / f"{name.replace('/', '_')}_{int(time.time() * 1000)}"
-    rec = start_screencast(host, port, target_title, frames_dir)
+def record(host: str, port: int, target_title: str, out_dir: Path, name: str, *, fps: int = 0) -> Iterator[None]:
+    """Record the target whose title holds `target_title` while the block runs, then write
+    `out_dir/name`. Drive the flow on another session, never on the recording one. Nothing is
+    written when no frame came in. The frame rate defaults to `--video-fps`."""
+    rec = start_screencast(host, port, target_title)
     try:
         yield
     finally:
-        frame_count = rec.stop()
-        if frame_count > 0:
-            encode_mp4(frames_dir, out_dir / name, fps=fps)
+        rec.save(out_dir / name, fps=fps or int(os.environ.get("DECKPROBE_VIDEO_FPS") or 10))
